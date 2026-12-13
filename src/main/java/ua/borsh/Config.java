@@ -6,28 +6,46 @@ import java.util.*;
 
 public class Config {
     public static final String[] NAMES = {"Watermark","FPS и пинг","Броня","Эффекты","Клавиши",
-        "Частицы удара","Шлейф","Круг прыжка","China Hat","Цвет неба","Цвет тумана","Прицел","Зум (C)","Снег","Светлячки","Target HUD"};
-    public static final boolean[] ON = {true,true,true,true,true,true,false,true,false,false,false,true,true,true,true,true};
-    public static final int[] COLORS = {0xC2185B, 0x5FBF4A, 0x4FC3F7, 0xB388FF, 0xFFB74D};
+        "Частицы удара","Шлейф","Круг прыжка","China Hat","Цвет неба","Туман","Прицел","Зум (C)","Снег","Светлячки",
+        "Target HUD","Своё время","Анимация рук","Координаты","Уведомления"};
+    public static final String[] SLIDER = {null,null,null,null,null,"Количество","Размер","Радиус","Размер",null,
+        "Дальность","Размер","Приближение","Густота","Количество",null,"Время суток","Медленность взмаха",null,null};
+    public static final boolean[] ON = {true,true,true,true,true,true,false,true,false,false,false,true,true,true,true,true,false,false,true,true};
+    public static final float[] VAL = new float[20];
+    public static final int[] COL = new int[20];
+    public static final int[][] POS = new int[4][2];
+    public static final int[] COLORS = {0xC2185B, 0x5FBF4A, 0x4FC3F7, 0xB388FF, 0xFFB74D, 0xFF5252, 0xF5F0E6};
     public static int theme = 0;
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("borshvisual.properties");
+    static { Arrays.fill(VAL, 0.5f); Arrays.fill(COL, -1); }
 
     public static int color() { return COLORS[theme]; }
+    public static int color(int i) { return COL[i] < 0 ? color() : COLORS[COL[i] % COLORS.length]; }
+    public static boolean colored(int i) { return i >= 5 && i <= 11 || i == 15; }
 
     public static void load() {
         if (!Files.exists(FILE)) return;
         try (Reader r = Files.newBufferedReader(FILE)) {
             Properties p = new Properties(); p.load(r);
-            for (int i = 0; i < ON.length; i++) ON[i] = Boolean.parseBoolean(p.getProperty("m" + i, "" + ON[i]));
+            for (int i = 0; i < ON.length; i++) {
+                ON[i] = Boolean.parseBoolean(p.getProperty("m" + i, "" + ON[i]));
+                VAL[i] = Float.parseFloat(p.getProperty("v" + i, "0.5"));
+                COL[i] = Integer.parseInt(p.getProperty("c" + i, "-1"));
+            }
+            for (int i = 0; i < 4; i++) for (int k = 0; k < 2; k++)
+                POS[i][k] = Integer.parseInt(p.getProperty("p" + i + k, "0"));
             theme = Math.floorMod(Integer.parseInt(p.getProperty("theme", "0")), COLORS.length);
         } catch (IOException | NumberFormatException e) { e.printStackTrace(); }
     }
 
     public static void save() {
         Properties p = new Properties();
-        for (int i = 0; i < ON.length; i++) p.setProperty("m" + i, "" + ON[i]);
+        for (int i = 0; i < ON.length; i++) {
+            p.setProperty("m" + i, "" + ON[i]); p.setProperty("v" + i, "" + VAL[i]); p.setProperty("c" + i, "" + COL[i]);
+        }
+        for (int i = 0; i < 4; i++) for (int k = 0; k < 2; k++) p.setProperty("p" + i + k, "" + POS[i][k]);
         p.setProperty("theme", "" + theme);
-        try (Writer w = Files.newBufferedWriter(FILE)) { p.store(w, "Borsh Visual"); }
+        try (Writer out = Files.newBufferedWriter(FILE)) { p.store(out, "Borsh Visual"); }
         catch (IOException e) { e.printStackTrace(); }
     }
 }

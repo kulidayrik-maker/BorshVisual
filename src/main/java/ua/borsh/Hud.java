@@ -8,7 +8,10 @@ public class Hud {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.options.hudHidden) return;
         int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight(), y = 6;
-        if (Config.ON[15] && mc.targetedEntity instanceof net.minecraft.entity.LivingEntity t) target(c, t, w / 2 + 20, h / 2 + 12);
+        toasts(c, w, h);
+        if (Config.ON[15] && mc.targetedEntity instanceof net.minecraft.entity.LivingEntity t) target(c, t, w / 2 + 20 + Config.POS[2][0], h / 2 + 12 + Config.POS[2][1]);
+        c.getMatrices().push();
+        c.getMatrices().translate(Config.POS[0][0], Config.POS[0][1], 0);
         if (Config.ON[0]) y = label(c, "BORSH VISUAL  ✦  1.21.4", y);
         if (Config.ON[1]) {
             var entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
@@ -18,19 +21,22 @@ public class Hud {
             String time = e.isInfinite() ? "∞" : e.getDuration() / 1200 + ":" + String.format("%02d", e.getDuration() / 20 % 60);
             y = label(c, e.getEffectType().value().getName().getString() + " " + (e.getAmplifier() + 1) + "  " + time, y);
         }
+        if (Config.ON[18]) y = label(c, String.format("XYZ %d %d %d  %s", mc.player.getBlockX(), mc.player.getBlockY(),
+            mc.player.getBlockZ(), mc.player.getHorizontalFacing().asString()), y);
+        c.getMatrices().pop();
         if (Config.ON[2]) {
-            int x = w / 2 + 10;
+            int x = w / 2 + 10 + Config.POS[3][0], ay = h - 58 + Config.POS[3][1];
             for (int i = 3; i >= 0; i--) {
                 var s = mc.player.getInventory().armor.get(i);
                 if (s.isEmpty()) continue;
-                c.drawItem(s, x, h - 58);
-                c.drawStackOverlay(mc.textRenderer, s, x, h - 58);
+                c.drawItem(s, x, ay);
+                c.drawStackOverlay(mc.textRenderer, s, x, ay);
                 x += 18;
             }
         }
         if (Config.ON[4]) {
             var o = mc.options;
-            int x = 6, b = h - 74;
+            int x = 6 + Config.POS[1][0], b = h - 74 + Config.POS[1][1];
             key(c, "W", o.forwardKey, x + 22, b, 20);
             key(c, "A", o.leftKey, x, b + 22, 20);
             key(c, "S", o.backKey, x + 22, b + 22, 20);
@@ -38,16 +44,31 @@ public class Hud {
             key(c, "SPACE", o.jumpKey, x, b + 44, 64);
         }
         if (Config.ON[11] && mc.options.getPerspective().isFirstPerson()) {
-            Draw.round(c, w / 2 - 3, h / 2 - 3, 6, 6, 3, 0xAA000000);
-            Draw.round(c, w / 2 - 2, h / 2 - 2, 4, 4, 2, 0xFF000000 | Config.color());
+                        int s = 1 + (int) (Config.VAL[11] * 3);
+            c.fill(w / 2 - s, h / 2 - s, w / 2 + s, h / 2 + s, 0xFF000000 | Config.color(11));
         }
     }
 
     private static float bar = 1f;
+    private static String toast = "";
+    private static long toastAt;
+
+    public static void notify(String text) { toast = text; toastAt = System.currentTimeMillis(); }
+
+    private static void toasts(DrawContext c, int w, int h) {
+        long age = System.currentTimeMillis() - toastAt;
+        if (!Config.ON[19] || age > 2000) return;
+        var tr = MinecraftClient.getInstance().textRenderer;
+        int tw = tr.getWidth(toast) + 20;
+        int slide = (int) (Math.max(0, 1 - Math.min(age, 2000 - age) / 200f) * (tw + 8));
+        Draw.round(c, w - tw - 6 + slide, h - 30, tw, 20, 7, 0xF0121016);
+        c.fill(w - tw - 2 + slide, h - 25, w - tw + slide, h - 15, 0xFF000000 | Config.color());
+        c.drawTextWithShadow(tr, toast, w - tw + 6 + slide, h - 24, 0xFFF5F0E6);
+    }
 
     private static void target(DrawContext c, net.minecraft.entity.LivingEntity t, int x, int y) {
         var tr = MinecraftClient.getInstance().textRenderer;
-        int accent = 0xFF000000 | Config.color();
+        int accent = 0xFF000000 | Config.color(15);
         bar += (Math.min(1f, t.getHealth() / t.getMaxHealth()) - bar) * 0.12f;
         Draw.round(c, x - 1, y - 1, 132, 38, 8, accent);
         Draw.round(c, x, y, 130, 36, 7, 0xF0121016);

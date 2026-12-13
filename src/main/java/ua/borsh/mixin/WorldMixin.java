@@ -10,6 +10,6 @@ import ua.borsh.Config;
 public class WorldMixin {
     @Inject(method = "getSkyColor", at = @At("RETURN"), cancellable = true)
     private void borsh$sky(Vec3d pos, float delta, CallbackInfoReturnable<Integer> cir) {
-        if (Config.ON[9]) cir.setReturnValue(0xFF000000 | Config.color());
+        if (Config.ON[9]) cir.setReturnValue(0xFF000000 | Config.color(9));
     }
 }
