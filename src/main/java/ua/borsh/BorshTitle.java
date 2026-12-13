@@ -62,5 +62,11 @@ public class BorshTitle extends Screen {
         return false;
     }
 
+    @Override
+    public boolean keyPressed(int key, int scan, int mods) {
+        if (Borsh.menu.matchesKey(key, scan)) { client.setScreen(new MenuScreen()); return true; }
+        return super.keyPressed(key, scan, mods);
+    }
+
     @Override public boolean shouldCloseOnEsc() { return false; }
 }

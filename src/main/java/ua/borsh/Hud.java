@@ -18,12 +18,39 @@ public class Hud {
             y = label(c, mc.getCurrentFps() + " FPS | " + (entry == null ? 0 : entry.getLatency()) + " ms", y);
         }
         if (Config.ON[3]) for (var e : mc.player.getStatusEffects()) {
+            if (!e.shouldShowIcon()) continue;
             String time = e.isInfinite() ? "∞" : e.getDuration() / 1200 + ":" + String.format("%02d", e.getDuration() / 20 % 60);
             y = label(c, e.getEffectType().value().getName().getString() + " " + (e.getAmplifier() + 1) + "  " + time, y);
         }
-        if (Config.ON[18]) y = label(c, String.format("XYZ %d %d %d  %s", mc.player.getBlockX(), mc.player.getBlockY(),
+        if (Config.ON[18]) y = label(c, Config.ON[30] ? "XYZ скрыто" : String.format("XYZ %d %d %d  %s", mc.player.getBlockX(), mc.player.getBlockY(),
             mc.player.getBlockZ(), mc.player.getHorizontalFacing().asString()), y);
+        if (Config.ON[29]) {
+            int totems = 0;
+            for (int i = 0; i < mc.player.getInventory().size(); i++) {
+                var st = mc.player.getInventory().getStack(i);
+                if (st.isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING)) totems += st.getCount();
+            }
+            y = label(c, "Тотемы: " + totems, y);
+        }
+        long now = System.currentTimeMillis();
+        boolean down = mc.currentScreen == null
+            && org.lwjgl.glfw.GLFW.glfwGetMouseButton(mc.getWindow().getHandle(), 0) == 1;
+        if (down && !wasDown) clicks.add(now);
+        wasDown = down;
+        clicks.removeIf(t -> now - t > 1000);
+        if (Config.ON[20]) y = label(c, clicks.size() + " CPS", y);
+        if (Config.ON[21]) {
+            long s = (now - START) / 1000;
+            y = label(c, String.format("%tR  |  в игре %d:%02d:%02d", now, s / 3600, s / 60 % 60, s % 60), y);
+        }
+        if (Config.ON[22]) y = label(c, String.format("%.1f бл/с",
+            Math.hypot(mc.player.getX() - mc.player.prevX, mc.player.getZ() - mc.player.prevZ) * 20), y);
         c.getMatrices().pop();
+        if (Config.ON[23] && mc.player.getHealth() <= 4 + Config.VAL[23] * 12) {
+            int a = (int) (90 + Math.sin(now / 150.0) * 40) << 24 | 0xC01030;
+            c.fillGradient(0, 0, w, 40, a, 0x00C01030);
+            c.fillGradient(0, h - 40, w, h, 0x00C01030, a);
+        }
         if (Config.ON[2]) {
             int x = w / 2 + 10 + Config.POS[3][0], ay = h - 58 + Config.POS[3][1];
             for (int i = 3; i >= 0; i--) {
@@ -50,6 +77,9 @@ public class Hud {
     }
 
     private static float bar = 1f;
+    private static final long START = System.currentTimeMillis();
+    private static final java.util.List<Long> clicks = new java.util.ArrayList<>();
+    private static boolean wasDown;
     private static String toast = "";
     private static long toastAt;
 

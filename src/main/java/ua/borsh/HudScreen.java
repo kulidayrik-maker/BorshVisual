@@ -54,5 +54,11 @@ public class HudScreen extends Screen {
     @Override public boolean mouseReleased(double mx, double my, int button) { drag = -1; return true; }
     @Override public void close() { client.setScreen(new MenuScreen()); }
     @Override public void removed() { Config.save(); }
+    @Override
+    public boolean keyPressed(int key, int scan, int mods) {
+        if (Borsh.menu.matchesKey(key, scan)) { client.setScreen(null); return true; }
+        return super.keyPressed(key, scan, mods);
+    }
+
     @Override public boolean shouldPause() { return false; }
 }

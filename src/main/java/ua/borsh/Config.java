@@ -7,12 +7,12 @@ import java.util.*;
 public class Config {
     public static final String[] NAMES = {"Watermark","FPS и пинг","Броня","Эффекты","Клавиши",
         "Частицы удара","Шлейф","Круг прыжка","China Hat","Цвет неба","Туман","Прицел","Зум (C)","Снег","Светлячки",
-        "Target HUD","Своё время","Анимация рук","Координаты","Уведомления"};
+        "Target HUD","Своё время","Анимация рук","Координаты","Уведомления","CPS","Таймер и часы","Скорость","Мало HP","Растяг","Звук Click","Звук UwU","Листопад","Full Bright","Тотемы","Стример"};
     public static final String[] SLIDER = {null,null,null,null,null,"Количество","Размер","Радиус","Размер",null,
-        "Дальность","Размер","Приближение","Густота","Количество",null,"Время суток","Медленность взмаха",null,null};
-    public static final boolean[] ON = {true,true,true,true,true,true,false,true,false,false,false,true,true,true,true,true,false,false,true,true};
-    public static final float[] VAL = new float[20];
-    public static final int[] COL = new int[20];
+        "Дальность","Размер","Приближение","Густота","Количество",null,"Время суток","Медленность взмаха",null,null,null,null,null,"Порог здоровья","Растяжение","Громкость","Громкость","Густота",null,null,null};
+    public static final boolean[] ON = {true,true,true,true,true,true,false,true,false,false,false,true,true,true,true,true,false,false,true,true,true,true,false,true,false,true,false,true,false,true,false};
+    public static final float[] VAL = new float[31];
+    public static final int[] COL = new int[31];
     public static final int[][] POS = new int[4][2];
     public static final int[] COLORS = {0xC2185B, 0x5FBF4A, 0x4FC3F7, 0xB388FF, 0xFFB74D, 0xFF5252, 0xF5F0E6};
     public static int theme = 0;

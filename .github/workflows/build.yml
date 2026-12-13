@@ -13,3 +13,13 @@ jobs:
       - run: python3 client.py
       - uses: actions/upload-artifact@v4
         with: { name: BorshVisual-Client, path: BorshVisual-Client.mrpack }
+  launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install pyinstaller==6.11.1
+      - run: pyinstaller --onefile --noconsole --name BorshLauncher launcher/borsh_launcher.py
+      - uses: actions/upload-artifact@v4
+        with: { name: BorshLauncher, path: dist/BorshLauncher.exe }
