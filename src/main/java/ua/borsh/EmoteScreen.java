@@ -4,33 +4,42 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 
 public class EmoteScreen extends Screen {
-    private final float[] glow = new float[4];
-    private static final String[] ICONS = {"❤", "✦", "♫", "≋"};
+    private static final int W = 92, H = 56, GAP = 8, COLS = 3;
+    private final float[] glow = new float[Emotes.NAMES.length];
+    private static final String[] ICONS = {"☺", "✦", "♫", "★", "▣", "≋"};
     public EmoteScreen() { super(Text.literal("Анимации")); }
 
-    private int x(int i) { return width / 2 - 154 + i * 78; }
+    private int rows() { return (Emotes.NAMES.length + COLS - 1) / COLS; }
+    private int x(int i) { return width / 2 - (COLS * W + (COLS - 1) * GAP) / 2 + i % COLS * (W + GAP); }
+    private int y(int i) { return height / 2 - (rows() * H + (rows() - 1) * GAP) / 2 + i / COLS * (H + GAP); }
 
     @Override
     public void render(DrawContext c, int mx, int my, float delta) {
         super.render(c, mx, my, delta);
-        c.drawCenteredTextWithShadow(textRenderer, "АНИМАЦИИ BORSH", width / 2, height / 2 - 58, 0xFFF5F0E6);
-        for (int i = 0; i < 4; i++) {
+        c.drawCenteredTextWithShadow(textRenderer, "АНИМАЦИИ BORSH", width / 2, y(0) - 22, 0xFFF5F0E6);
+        for (int i = 0; i < Emotes.NAMES.length; i++) {
             glow[i] += ((hit(mx, my, i) ? 1f : 0f) - glow[i]) * 0.2f;
-            int y = height / 2 - 36 - (int) (glow[i] * 6);
-            Draw.round(c, x(i) - 1, y - 1, 76, 74, 11, Draw.mix(0xFF2A2A34, 0xFF000000 | Config.color(), glow[i]));
-            Draw.round(c, x(i), y, 74, 72, 10, 0xF4101016);
-            c.drawCenteredTextWithShadow(textRenderer, ICONS[i], x(i) + 37, y + 22, 0xFF000000 | Config.color());
-            c.drawCenteredTextWithShadow(textRenderer, Emotes.NAMES[i], x(i) + 37, y + 50, 0xFFF5F0E6);
+            int x = x(i), y = y(i) - (int) (glow[i] * 4);
+            Draw.round(c, x - 1, y - 1, W + 2, H + 2, 11, Draw.mix(0xFF2A2A34, 0xFF000000 | Config.color(), glow[i]));
+            Draw.round(c, x, y, W, H, 10, 0xF4101016);
+            c.drawCenteredTextWithShadow(textRenderer, ICONS[i], x + W / 2, y + 14, 0xFF000000 | Config.color());
+            c.drawCenteredTextWithShadow(textRenderer, Emotes.NAMES[i], x + W / 2, y + 36, 0xFFF5F0E6);
         }
+        int by = y(rows() - 1) + H + 12;
+        c.drawCenteredTextWithShadow(textRenderer, "Видят только друзья с Borsh Visual • шаг или прыжок останавливает",
+            width / 2, by, 0xFF77747F);
+        if (!Emotes.configured())
+            c.drawCenteredTextWithShadow(textRenderer, "Сервер синхронизации не задан — анимацию видишь только ты",
+                width / 2, by + 12, 0xFFFFB74D);
     }
 
     private boolean hit(double mx, double my, int i) {
-        return mx >= x(i) && mx < x(i) + 74 && my >= height / 2 - 42 && my < height / 2 + 36;
+        return mx >= x(i) && mx < x(i) + W && my >= y(i) && my < y(i) + H;
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
-        for (int i = 0; i < 4; i++) if (hit(mx, my, i)) { Emotes.play(i); close(); return true; }
+        for (int i = 0; i < Emotes.NAMES.length; i++) if (hit(mx, my, i)) { Emotes.play(i); close(); return true; }
         return false;
     }
 

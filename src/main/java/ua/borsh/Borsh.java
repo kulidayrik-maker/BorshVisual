@@ -15,7 +15,7 @@ public class Borsh implements ClientModInitializer {
     public static KeyBinding zoom, menu;
     private boolean wasGround = true;
 
-    private static int pet;
+    public static int pet;   // питомец из лаунчера (config/borshpet.txt); его рисует Emotes
 
     public void onInitializeClient() {
         try {
@@ -23,6 +23,8 @@ public class Borsh implements ClientModInitializer {
                 .getConfigDir().resolve("borshpet.txt")).trim());
         } catch (java.io.IOException | NumberFormatException e) { pet = 0; }
         Config.load();
+        Friends.load();
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Emotes.leave());
         menu = KeyBindingHelper.registerKeyBinding(new KeyBinding("Открыть меню",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "Borsh Visual"));
         zoom = KeyBindingHelper.registerKeyBinding(new KeyBinding("Зум",
@@ -50,12 +52,6 @@ public class Borsh implements ClientModInitializer {
             while (emote.wasPressed()) mc.setScreen(new EmoteScreen());
             Emotes.tick(mc);
             var p = mc.player;
-            if (pet > 0) {
-                double k = System.currentTimeMillis() / 500.0;
-                if (p.age % 4 == 0) mc.world.addParticle(
-                    petParticle(),
-                    p.getX() + Math.cos(k) * 0.9, p.getY() + 1.7 + Math.sin(k * 2) * 0.15, p.getZ() + Math.sin(k) * 0.9, 0, 0, 0);
-            }
             var nv = net.minecraft.entity.effect.StatusEffects.NIGHT_VISION;
             var cur = p.getStatusEffect(nv);
             if (Config.ON[28] && cur == null)
@@ -76,18 +72,6 @@ public class Borsh implements ClientModInitializer {
                     p.getX() + rnd() * 18, p.getY() + Math.random() * 3, p.getZ() + rnd() * 18, 0, 0.01, 0);
             wasGround = p.isOnGround();
         });
-    }
-
-    private static net.minecraft.particle.ParticleEffect petParticle() {
-        return switch (pet) {
-            case 1 -> net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME;
-            case 2 -> net.minecraft.particle.ParticleTypes.HEART;
-            case 4 -> net.minecraft.particle.ParticleTypes.SNOWFLAKE;
-            case 5 -> net.minecraft.particle.ParticleTypes.END_ROD;
-            case 6 -> net.minecraft.particle.ParticleTypes.CHERRY_LEAVES;
-            case 7 -> new DustParticleEffect(0xC2185B, 1f);
-            default -> net.minecraft.particle.ParticleTypes.NOTE;
-        };
     }
 
     private static void sound(String name, float volume) {

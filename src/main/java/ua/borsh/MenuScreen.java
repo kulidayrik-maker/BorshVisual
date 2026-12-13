@@ -73,9 +73,9 @@ public class MenuScreen extends Screen {
             if (i == Config.theme) Draw.round(c, cx - 2, y + 191, 18, 18, 9, 0xFFFFFFFF);
             Draw.round(c, cx, y + 193, 14, 14, 7, 0xFF000000 | Config.COLORS[i]);
         }
-        String[] buttons = {"Двигать HUD", "Анимации"};
-        for (int i = 0; i < 2; i++) {
-            int bx = width / 2 - 82 + i * 84;
+        String[] buttons = {"Двигать HUD", "Анимации", "Друзья"};
+        for (int i = 0; i < 3; i++) {
+            int bx = width / 2 - 124 + i * 84;
             Draw.round(c, bx, y + 211, 80, 15, 6, in(mx, my, bx, y + 211, 80, 15) ? 0xFF34313F : 0xFF24222E);
             c.drawCenteredTextWithShadow(textRenderer, buttons[i], bx + 40, y + 215, accent);
         }
@@ -100,8 +100,9 @@ public class MenuScreen extends Screen {
         }
         for (int i = 0; i < Config.COLORS.length; i++)
             if (in(mx, my, width / 2 - 67 + i * 20, y + 193, 14, 14)) { Config.theme = i; return true; }
-        if (in(mx, my, width / 2 - 82, y + 211, 80, 15)) { client.setScreen(new HudScreen()); return true; }
-        if (in(mx, my, width / 2 + 2, y + 211, 80, 15)) { client.setScreen(new EmoteScreen()); return true; }
+        if (in(mx, my, width / 2 - 124, y + 211, 80, 15)) { client.setScreen(new HudScreen()); return true; }
+        if (in(mx, my, width / 2 - 40, y + 211, 80, 15)) { client.setScreen(new EmoteScreen()); return true; }
+        if (in(mx, my, width / 2 + 44, y + 211, 80, 15)) { client.setScreen(new FriendsScreen()); return true; }
         return false;
     }
 
