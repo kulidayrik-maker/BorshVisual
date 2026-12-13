@@ -1,0 +1,7 @@
+build/
+.gradle/
+*.mrpack
+__pycache__/
+launcher/web-src/node_modules/
+launcher/mod/*.jar
+dist/

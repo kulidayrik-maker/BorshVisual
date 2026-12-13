@@ -1,68 +1,382 @@
-import json, os, shutil, tkinter as tk
+"""Borsh Launcher — сам находит Minecraft, ставит 1.21.4 + Fabric + Borsh Visual и запускает игру.
+
+Запуск из исходников:  pip install -r requirements.txt  &&  python borsh_launcher.py
+"""
+import base64, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback
+import urllib.error, urllib.request, uuid
 from pathlib import Path
-from tkinter import filedialog, messagebox
 
-GAME = Path(os.getenv("APPDATA", str(Path.home()))) / ".minecraft"
-CFG = Path.home() / "borsh_launcher.json"
-BG, CARD, ACC, FG = "#13121a", "#1f1d28", "#c2185b", "#f5f0e6"
-try: cfg = json.loads(CFG.read_text(encoding="utf-8"))
-except (OSError, ValueError): cfg = {}
+import minecraft_launcher_lib as mll
+from minecraft_launcher_lib import mod_loader, runtime
 
-root = tk.Tk(); root.title("Borsh Launcher"); root.geometry("760x500"); root.configure(bg=BG); root.resizable(False, False)
+APP_VERSION = "1.0.0"
+MC = "1.21.4"
+LOADER = "0.16.10"
+FABRIC_API = "0.119.2+1.21.4"
+FABRIC_API_URL = f"https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/{FABRIC_API}/fabric-api-{FABRIC_API}.jar"
+UA = f"BorshLauncher/{APP_VERSION}"
+NICK_RE = re.compile(r"^[A-Za-z0-9_]{3,16}$")
 
-def button(text, cmd, x, y, w=200, h=36, color=CARD):
-    tk.Button(root, text=text, command=cmd, bg=color, fg=FG, activebackground=ACC, activeforeground=FG,
-              relief="flat", font=("Segoe UI", 11, "bold"), cursor="hand2").place(x=x, y=y, width=w, height=h)
+BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))      # внутри .exe — распакованные ресурсы
+HERE = Path(__file__).resolve().parent
+WEB = BASE / "web"
+DATA = Path(os.getenv("APPDATA") or Path.home()) / "BorshLauncher"
+CFG_FILE = DATA / "config.json"
+SKIN_FILE = DATA / "skin.png"
+LOG_FILE = DATA / "launcher.log"
 
-def save(): CFG.write_text(json.dumps(cfg), encoding="utf-8")
+STATUS_RU = [("librar", "Библиотеки"), ("asset", "Ресурсы игры"), ("java", "Java"), ("runtime", "Java"),
+             ("jar", "Файлы игры"), ("fabric", "Fabric"), ("complete", "Готово")]
 
-canvas = tk.Canvas(root, width=300, height=330, bg=CARD, highlightthickness=0); canvas.place(x=230, y=60)
 
-def preview():
-    canvas.delete("all")
-    path = cfg.get("skin")
-    if not path or not os.path.exists(path):
-        canvas.create_text(150, 165, text="Выбери скин", fill=FG, font=("Segoe UI", 14)); return
-    try: skin = tk.PhotoImage(file=path)
-    except tk.TclError:
-        canvas.create_text(150, 165, text="Нужен PNG скин", fill=FG); return
-    canvas.parts = []
-    # x1, y1, x2, y2 на скине, позиция на холсте (масштаб 9)
-    for x1, y1, x2, y2, px, py in [(8,8,16,16,114,20), (20,20,28,32,114,92), (44,20,48,32,78,92),
-                                   (36,52,40,64,186,92), (4,20,8,32,114,200), (20,52,24,64,150,200)]:
-        if y2 > skin.height(): x1, y1, x2, y2 = (44,20,48,32) if x1 == 36 else (4,20,8,32)
-        part = tk.PhotoImage(); part.tk.call(part, "copy", skin, "-from", x1, y1, x2, y2, "-zoom", 9)
-        canvas.parts.append(part); canvas.create_image(px, py, image=part, anchor="nw")
-
-def pick_skin():
-    path = filedialog.askopenfilename(filetypes=[("Скин PNG", "*.png")])
-    if path: cfg["skin"] = path; save(); preview()
-
-def play():
+def log(*a):
     try:
-        (GAME / "config").mkdir(parents=True, exist_ok=True)
-        (GAME / "config" / "borshpet.txt").write_text(str(pet.get()), encoding="utf-8")
-        jar = cfg.get("jar")
-        if not jar or not os.path.exists(jar):
-            jar = filedialog.askopenfilename(title="Выбери borshvisual.jar", filetypes=[("Мод", "*.jar")])
-        if not jar: return
-        cfg["jar"] = jar; (GAME / "mods").mkdir(exist_ok=True)
-        if Path(jar).resolve() != (GAME / "mods" / "borshvisual.jar").resolve():
-            shutil.copy(jar, GAME / "mods" / "borshvisual.jar")
-        exe = cfg.get("exe")
-        if not exe or not os.path.exists(exe):
-            exe = filedialog.askopenfilename(title="Выбери свой лаунчер Minecraft", filetypes=[("Программы", "*.exe *.lnk *.jar")])
-        if not exe: return
-        cfg["exe"] = exe; cfg["pet"] = pet.get(); save(); os.startfile(exe)
-    except OSError as e:
-        messagebox.showerror("Borsh Launcher", str(e))
+        DATA.mkdir(parents=True, exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+    except OSError:
+        pass
 
-tk.Label(root, text="✦ BORSH LAUNCHER", bg=BG, fg=ACC, font=("Segoe UI", 18, "bold")).place(x=20, y=14)
-button("Загрузить скин", pick_skin, 20, 70)
-tk.Label(root, text="Питомец", bg=BG, fg=FG, font=("Segoe UI", 12, "bold")).place(x=550, y=62)
-pet = tk.IntVar(value=cfg.get("pet", 0))
-for i, name in enumerate(["Без питомца", "Огонёк", "Сердечко", "Нотка"]):
-    tk.Radiobutton(root, text=name, variable=pet, value=i, bg=BG, fg=FG, selectcolor=CARD,
-                   activebackground=BG, activeforeground=ACC, font=("Segoe UI", 11)).place(x=550, y=92 + i * 32)
-button("▶  Играть", play, 260, 420, 240, 54, ACC)
-preview(); root.mainloop()
+
+def offline_uuid(name: str) -> str:
+    """Тот же UUID, что считает сам Minecraft для офлайн-игрока."""
+    h = bytearray(hashlib.md5(("OfflinePlayer:" + name).encode("utf-8")).digest())
+    h[6] = (h[6] & 0x0F) | 0x30
+    h[8] = (h[8] & 0x3F) | 0x80
+    return uuid.UUID(bytes=bytes(h)).hex
+
+
+def total_ram_gb() -> int:
+    try:
+        import ctypes
+
+        class MS(ctypes.Structure):
+            _fields_ = [("l", ctypes.c_ulong), ("m", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in
+                       ("tp", "ap", "tpf", "apf", "tv", "av", "ae")]
+        s = MS(); s.l = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
+        return int(s.tp // (1024 ** 3))
+    except Exception:
+        return 8
+
+
+def data_url(png: bytes) -> str:
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+def png_size(data: bytes):
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    return struct.unpack(">II", data[16:24])
+
+
+def http_get(url: str, timeout=20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def find_mod_jar():
+    """Мод кладётся рядом: <exe>/mod/*.jar (CI) или ../build/libs/*.jar (локальная сборка)."""
+    pats = [BASE / "mod" / "*.jar", HERE / "mod" / "*.jar", HERE.parent / "build" / "libs" / "*.jar"]
+    found = []
+    for p in pats:
+        found += [Path(x) for x in glob.glob(str(p)) if "sources" not in x and "-dev" not in x]
+    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+
+
+class Config(dict):
+    DEFAULTS = {"nick": "", "pet": 0, "ram": 0, "playtime": 0, "skin_model": "auto-detect",
+                "premium_name": "", "premium_uuid": ""}
+
+    def __init__(self):
+        super().__init__(self.DEFAULTS)
+        try:
+            self.update(json.loads(CFG_FILE.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+        if not NICK_RE.match(str(self["nick"])):
+            user = re.sub(r"[^A-Za-z0-9_]", "", os.getenv("USERNAME", ""))[:16]
+            self["nick"] = user if len(user) >= 3 else "Player"
+        if not self["ram"]:
+            self["ram"] = 4 if total_ram_gb() >= 8 else 2
+
+    def save(self):
+        try:
+            DATA.mkdir(parents=True, exist_ok=True)
+            CFG_FILE.write_text(json.dumps(self, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError as e:
+            log("config save failed", e)
+
+
+class Api:
+    """Методы этого класса вызываются из интерфейса (window.pywebview.api.*)."""
+
+    def __init__(self):
+        self._window = None
+        self.cfg = Config()
+        self._busy = False
+        self._lock = threading.Lock()
+
+    # ── пути ──
+    def _mc(self) -> Path:
+        return Path(mll.utils.get_minecraft_directory())
+
+    def _inst(self) -> Path:
+        return self._mc() / "borsh"
+
+    def _fabric_id(self) -> str:
+        return f"fabric-loader-{LOADER}-{MC}"
+
+    # ── состояние ──
+    def _skin_bytes(self) -> bytes:
+        if SKIN_FILE.exists():
+            return SKIN_FILE.read_bytes()
+        return (WEB / "default_skin.png").read_bytes()
+
+    def status(self):
+        mc, inst, jar = self._mc(), self._inst(), find_mod_jar()
+        mod = inst / "mods" / "borshvisual.jar"
+        return {"installed": {
+                    "mc": (mc / "versions" / MC / f"{MC}.json").exists() and (mc / "versions" / MC / f"{MC}.jar").exists(),
+                    "fabric": (mc / "versions" / self._fabric_id() / f"{self._fabric_id()}.json").exists(),
+                    "fabricapi": (inst / "mods" / f"fabric-api-{FABRIC_API}.jar").exists(),
+                    "mod": mod.exists() and (jar is None or mod.stat().st_size == jar.stat().st_size)},
+                "mod_found": jar is not None}
+
+    def init(self):
+        c, mc, jar = self.cfg, self._mc(), find_mod_jar()
+        m = re.search(r"(\d+\.\d+\.\d+)", jar.name) if jar else None
+        st = self.status()
+        return {"version": APP_VERSION, "nick": c["nick"], "pet": c["pet"], "ram": c["ram"], "playtime": c["playtime"],
+                "skin": data_url(self._skin_bytes()), "model": c["skin_model"],
+                "mc_dir": str(mc), "inst_dir": str(self._inst()), "mc_found": mc.exists(),
+                "mc_version": MC, "fabric_version": LOADER, "fabric_api": FABRIC_API,
+                "mod_version": m.group(1) if m else APP_VERSION, **st}
+
+    # ── настройки ──
+    def set_nick(self, nick):
+        nick = str(nick).strip()
+        if not NICK_RE.match(nick):
+            return {"ok": False, "error": "Ник: 3–16 символов, латиница, цифры и _"}
+        if self.cfg["premium_name"] and nick.lower() != self.cfg["premium_name"].lower():
+            self.cfg["premium_uuid"] = self.cfg["premium_name"] = ""     # другой ник — скин с аккаунта в игре не подтянется
+        self.cfg["nick"] = nick; self.cfg.save()
+        return {"ok": True, "nick": nick}
+
+    def set_pet(self, i):
+        self.cfg["pet"] = max(0, min(7, int(i))); self.cfg.save(); return True
+
+    def set_ram(self, gb):
+        self.cfg["ram"] = max(2, min(16, int(gb))); self.cfg.save(); return True
+
+    # ── скин ──
+    def _store_skin(self, data: bytes, model="auto-detect"):
+        DATA.mkdir(parents=True, exist_ok=True)
+        SKIN_FILE.write_bytes(data)
+        self.cfg["skin_model"] = model; self.cfg.save()
+        return {"ok": True, "skin": data_url(data), "model": model}
+
+    def pick_skin(self):
+        import webview
+        kind = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
+        res = self._window.create_file_dialog(kind, allow_multiple=False, file_types=("PNG (*.png)",))
+        if not res:
+            return {"ok": False, "cancelled": True}
+        try:
+            data = Path(res[0]).read_bytes()
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+        if png_size(data) not in ((64, 64), (64, 32)):
+            return {"ok": False, "error": "Нужен PNG-скин 64×64 (или 64×32)"}
+        if len(data) > 1_000_000:
+            return {"ok": False, "error": "Файл слишком большой"}
+        self.cfg["premium_name"] = self.cfg["premium_uuid"] = ""
+        return self._store_skin(data)
+
+    def fetch_skin(self, name):
+        name = str(name).strip()
+        if not NICK_RE.match(name):
+            return {"ok": False, "error": "Некорректный ник"}
+        try:
+            try:
+                prof = json.loads(http_get("https://api.minecraftservices.com/minecraft/profile/lookup/name/" + name))
+            except urllib.error.HTTPError as e:
+                if e.code not in (404, 403):
+                    raise
+                prof = json.loads(http_get("https://api.mojang.com/users/profiles/minecraft/" + name))
+            sess = json.loads(http_get("https://sessionserver.mojang.com/session/minecraft/profile/" + prof["id"]))
+            tex = next(p for p in sess["properties"] if p["name"] == "textures")
+            skin = json.loads(base64.b64decode(tex["value"]))["textures"].get("SKIN")
+            if not skin:
+                return {"ok": False, "error": "У этого игрока нет своего скина"}
+            data = http_get(skin["url"].replace("http://", "https://"))
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "error": "Игрок не найден" if e.code in (204, 404) else "Mojang просит подождать, попробуй через минуту" if e.code == 429 else f"Ошибка Mojang ({e.code})"}
+        except (urllib.error.URLError, OSError, TimeoutError):
+            return {"ok": False, "error": "Нет соединения с интернетом"}
+        except (ValueError, KeyError, StopIteration, json.JSONDecodeError):
+            return {"ok": False, "error": "Не удалось разобрать ответ Mojang"}
+        if png_size(data) not in ((64, 64), (64, 32)):
+            return {"ok": False, "error": "Скин в неожиданном формате"}
+        model = "slim" if skin.get("metadata", {}).get("model") == "slim" else "default"
+        self.cfg["nick"], self.cfg["premium_name"], self.cfg["premium_uuid"] = prof["name"], prof["name"], prof["id"]
+        r = self._store_skin(data, model)
+        r["nick"] = prof["name"]
+        return r
+
+    def reset_skin(self):
+        try:
+            SKIN_FILE.unlink()
+        except OSError:
+            pass
+        self.cfg["skin_model"] = "auto-detect"; self.cfg.save()
+        return {"ok": True, "skin": data_url(self._skin_bytes()), "model": "auto-detect"}
+
+    # ── окно ──
+    def minimize(self):
+        self._window.minimize()
+
+    def close(self):
+        self._window.destroy()
+
+    def open_folder(self):
+        p = self._inst() if self._inst().exists() else self._mc()
+        p.mkdir(parents=True, exist_ok=True)
+        if hasattr(os, "startfile"):
+            os.startfile(str(p))
+        else:
+            subprocess.Popen(["xdg-open", str(p)])
+        return True
+
+    # ── запуск игры ──
+    def _emit(self, **evt):
+        try:
+            self._window.evaluate_js("window.onLaunchEvent && window.onLaunchEvent(%s)" % json.dumps(evt))
+        except Exception as e:                                   # окно могли закрыть
+            log("emit failed", e)
+
+    def launch(self):
+        with self._lock:
+            if self._busy:
+                return {"ok": False, "error": "Уже запускается"}
+            if find_mod_jar() is None:
+                return {"ok": False, "error": "Не нашёл borshvisual.jar рядом с лаунчером (папка mod/). Скачай лаунчер из свежей сборки GitHub Actions."}
+            self._busy = True
+        threading.Thread(target=self._run, daemon=True).start()
+        return {"ok": True}
+
+    def _progress(self, lo, hi, text_ref):
+        st = {"max": 1}
+
+        def prog(v):
+            self._emit(state="progress", text=text_ref[0], pct=lo + (hi - lo) * min(1.0, v / max(1, st["max"])))
+
+        def status(t):
+            tl = str(t).lower()
+            text_ref[0] = next((ru for k, ru in STATUS_RU if k in tl), text_ref[0])
+
+        def mx(v):
+            st["max"] = v
+        return {"setStatus": status, "setProgress": prog, "setMax": mx}
+
+    def _run(self):
+        try:
+            mc, inst, jar = self._mc(), self._inst(), find_mod_jar()
+            mc.mkdir(parents=True, exist_ok=True); inst.mkdir(parents=True, exist_ok=True)
+            (inst / "mods").mkdir(exist_ok=True); (inst / "config").mkdir(exist_ok=True); (inst / "logs").mkdir(exist_ok=True)
+            text = ["Minecraft"]
+            self._emit(state="progress", text="Ищу Minecraft", pct=2)
+
+            # 1) ванильная 1.21.4 + Java от Mojang (если уже скачано — быстро пропустит)
+            mll.install.install_minecraft_version(MC, str(mc), callback=self._progress(3, 58, text))
+
+            # 2) Java
+            info = runtime.get_version_runtime_information(MC, str(mc))
+            java = runtime.get_executable_path(info["name"], str(mc)) if info else None
+            java = java or mll.utils.get_java_executable()
+            if java.lower().endswith("java.exe") and os.path.exists(java[:-8] + "javaw.exe"):
+                java = java[:-8] + "javaw.exe"                    # без чёрного окна консоли
+
+            # 3) Fabric
+            vid = self._fabric_id()
+            if not (mc / "versions" / vid / f"{vid}.json").exists():
+                text[0] = "Fabric"; self._emit(state="progress", text="Fabric", pct=60)
+                vid = mod_loader.get_mod_loader("fabric").install(MC, str(mc), loader_version=LOADER,
+                                                                 callback=self._progress(60, 78, text), java=java)
+
+            # 4) моды: Fabric API + Borsh Visual
+            text[0] = "Моды"; self._emit(state="progress", text="Моды", pct=80)
+            for old in (inst / "mods").glob("fabric-api-*.jar"):
+                if old.name != f"fabric-api-{FABRIC_API}.jar":
+                    old.unlink(missing_ok=True)
+            api_jar = inst / "mods" / f"fabric-api-{FABRIC_API}.jar"
+            if not api_jar.exists():
+                tmp = api_jar.with_suffix(".part")
+                tmp.write_bytes(http_get(FABRIC_API_URL, timeout=60))
+                tmp.replace(api_jar)
+            self._emit(state="progress", text="Моды", pct=92)
+            dst = inst / "mods" / "borshvisual.jar"
+            if not dst.exists() or dst.stat().st_size != jar.stat().st_size or dst.read_bytes() != jar.read_bytes():
+                shutil.copyfile(jar, dst)
+
+            # 5) настройки для мода (питомец) и русский язык по умолчанию
+            (inst / "config" / "borshpet.txt").write_text(str(self.cfg["pet"]), encoding="utf-8")
+            if not (inst / "options.txt").exists():
+                (inst / "options.txt").write_text("lang:ru_ru\n", encoding="utf-8")
+
+            # 6) команда запуска
+            nick = self.cfg["nick"]
+            pu = self.cfg["premium_uuid"] if self.cfg["premium_name"].lower() == nick.lower() else ""
+            options = {"username": nick, "uuid": pu or offline_uuid(nick), "token": "0",
+                       "executablePath": java, "gameDirectory": str(inst),
+                       "jvmArguments": [f"-Xmx{self.cfg['ram']}G", "-Xms1G"],
+                       "launcherName": "BorshLauncher", "launcherVersion": APP_VERSION}
+            cmd = mll.command.get_minecraft_command(vid, str(mc), options)
+            self._emit(state="progress", text="Запускаю", pct=98)
+
+            logf = open(inst / "logs" / "borsh-launcher.log", "wb")
+            t0 = time.time()
+            proc = subprocess.Popen(cmd, cwd=str(inst), stdout=logf, stderr=subprocess.STDOUT,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self._emit(state="running")
+            threading.Thread(target=self._watch, args=(proc, t0, logf, inst), daemon=True).start()
+        except Exception as e:
+            log("launch failed", traceback.format_exc())
+            self._busy = False
+            self._emit(state="error", text=self._human(e))
+
+    def _watch(self, proc, t0, logf, inst):
+        code = proc.wait()
+        logf.close()
+        dur = int(time.time() - t0)
+        self.cfg["playtime"] += dur; self.cfg.save()
+        self._busy = False
+        if code != 0 and dur < 40:
+            try:
+                tail = (inst / "logs" / "borsh-launcher.log").read_text(errors="replace")[-350:].strip()
+            except OSError:
+                tail = ""
+            self._emit(state="error", text=f"Игра закрылась с ошибкой (код {code}).\n{tail}\nЛог: {inst / 'logs' / 'borsh-launcher.log'}")
+        else:
+            self._emit(state="closed", playtime=self.cfg["playtime"])
+
+    @staticmethod
+    def _human(e: Exception) -> str:
+        if isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError)) or "Connection" in type(e).__name__:
+            return "Нет соединения с интернетом — для первой установки нужна сеть."
+        return f"{type(e).__name__}: {e}"
+
+
+def main():
+    import webview
+    DATA.mkdir(parents=True, exist_ok=True)
+    api = Api()
+    win = webview.create_window("Borsh Launcher", str(WEB / "index.html"), js_api=api, width=1180, height=700,
+                                resizable=False, frameless=True, easy_drag=False, background_color="#0b0a14", text_select=False)
+    api._window = win
+    webview.start(debug="--debug" in sys.argv)
+
+
+if __name__ == "__main__":
+    main()

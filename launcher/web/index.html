@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Borsh Launcher</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app" data-view="home">
+
+  <header class="titlebar">
+    <div class="brand pywebview-drag-region">
+      <span class="logo"><i data-i="logo"></i></span>
+      <b>Borsh Launcher</b><span class="ver" id="ver">1.0.0</span>
+    </div>
+    <div class="drag pywebview-drag-region"></div>
+    <div class="chip" title="Время в игре"><i data-i="clock"></i><span id="playtime">0ч 0м</span></div>
+    <button class="account" id="accountBtn" title="Сменить ник">
+      <canvas id="avatar" width="8" height="8"></canvas><span id="accountName">Player</span>
+    </button>
+    <div class="winctl">
+      <button id="btnMin" title="Свернуть"><i data-i="min"></i></button>
+      <button id="btnClose" class="close" title="Закрыть"><i data-i="x"></i></button>
+    </div>
+  </header>
+
+  <nav class="side">
+    <button class="nav active" data-view="home" title="Главная"><i data-i="home"></i></button>
+    <button class="nav" data-view="skin" title="Скин"><i data-i="user"></i></button>
+    <button class="nav" data-view="settings" title="Настройки"><i data-i="gear"></i></button>
+    <div class="grow"></div>
+    <button class="nav" id="btnFolder" title="Папка игры"><i data-i="folder"></i></button>
+  </nav>
+
+  <main class="content">
+    <!-- ── сцена со скином ── -->
+    <section class="stagecol">
+      <div class="stage" id="stage">
+        <div class="rays"></div>
+        <div class="floor"></div>
+        <canvas id="skinCanvas"></canvas>
+        <div class="nametag">
+          <span id="tagName">Player</span>
+          <button id="tagGear" title="Скин"><i data-i="gear"></i></button>
+        </div>
+        <div class="hint">Крути мышкой</div>
+      </div>
+
+      <div class="playrow">
+        <button class="play" id="playBtn">
+          <span class="fill" id="playFill"></span>
+          <span class="label"><i data-i="play" id="playIcon"></i><span id="playText">Играть</span></span>
+        </button>
+        <button class="sq" id="btnFolder2" title="Открыть папку игры"><i data-i="folder"></i></button>
+      </div>
+
+      <div class="cards" id="cards">
+        <div class="cards-title"><i data-i="cube"></i>Сборка</div>
+        <div class="cardrow" id="cardRow"></div>
+      </div>
+    </section>
+
+    <!-- ── правая панель ── -->
+    <aside class="panel">
+      <div class="pane" id="pane-pets">
+        <div class="panel-head"><i data-i="paw"></i><span>Питомцы</span><em id="petCurrent">нет</em></div>
+        <div class="petlist" id="petList"></div>
+      </div>
+
+      <div class="pane" id="pane-skin">
+        <div class="panel-head"><i data-i="user"></i><span>Скин</span><em id="skinModel"></em></div>
+        <div class="box">
+          <button class="btn primary" id="btnSkinFile"><i data-i="upload"></i>Загрузить PNG</button>
+          <div class="or">или скин с ником Minecraft</div>
+          <div class="row">
+            <input id="skinNick" maxlength="16" placeholder="Ник (лицензия)" spellcheck="false">
+            <button class="btn" id="btnSkinNick">Взять</button>
+          </div>
+          <button class="btn ghost" id="btnSkinReset">Сбросить на стандартный</button>
+          <p class="muted">Скин по нику также берёт ник и UUID аккаунта — тогда он виден и в самой игре (в одиночной и на серверах без проверки лицензии).</p>
+        </div>
+        <div class="panel-head sub"><i data-i="spark"></i><span>Анимация</span></div>
+        <div class="chips" id="animChips"></div>
+        <label class="switch"><input type="checkbox" id="spin"><span class="knob"></span>Авто-вращение</label>
+      </div>
+    </aside>
+
+    <!-- ── настройки ── -->
+    <section class="settings" id="settings">
+      <h2>Настройки</h2>
+      <div class="grid2">
+        <div class="box">
+          <h3>Ник</h3>
+          <div class="row"><input id="nickInput" maxlength="16" spellcheck="false"><button class="btn primary" id="btnNickSave">Сохранить</button></div>
+          <p class="muted">3–16 символов: латиница, цифры, _. Игра запускается в офлайн-режиме.</p>
+        </div>
+        <div class="box">
+          <h3>Память для игры: <b id="ramVal">4</b> ГБ</h3>
+          <input type="range" id="ram" min="2" max="12" step="1">
+          <p class="muted">Для Fabric с этим модом обычно хватает 3–4 ГБ.</p>
+        </div>
+        <div class="box wide">
+          <h3>Minecraft</h3>
+          <div class="kv"><span>Папка Minecraft</span><code id="mcDir">—</code></div>
+          <div class="kv"><span>Папка сборки (моды, настройки)</span><code id="instDir">—</code></div>
+          <div class="kv"><span>Версия</span><code>Minecraft 1.21.4 · Fabric 0.16.10</code></div>
+          <div class="row end"><button class="btn" id="btnFolder3"><i data-i="folder"></i>Открыть папку</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="viewer.js"></script>
+<script src="default_skin.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

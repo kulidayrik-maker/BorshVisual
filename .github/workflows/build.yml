@@ -1,7 +1,7 @@
 name: build
 on: [push, workflow_dispatch]
 jobs:
-  build:
+  mod:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,13 +13,22 @@ jobs:
       - run: python3 client.py
       - uses: actions/upload-artifact@v4
         with: { name: BorshVisual-Client, path: BorshVisual-Client.mrpack }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: borshvisual-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
   launcher:
+    needs: mod
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: borshvisual-jar, path: launcher/mod }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - run: pip install pyinstaller==6.11.1
-      - run: pyinstaller --onefile --noconsole --name BorshLauncher launcher/borsh_launcher.py
+      - run: pip install -r launcher/requirements.txt pyinstaller==6.11.1
+      - run: pyinstaller --onefile --noconsole --name BorshLauncher --add-data "launcher/web;web" --add-data "launcher/mod;mod" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr launcher/borsh_launcher.py
       - uses: actions/upload-artifact@v4
         with: { name: BorshLauncher, path: dist/BorshLauncher.exe }

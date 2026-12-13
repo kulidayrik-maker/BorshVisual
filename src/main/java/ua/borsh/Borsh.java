@@ -53,8 +53,7 @@ public class Borsh implements ClientModInitializer {
             if (pet > 0) {
                 double k = System.currentTimeMillis() / 500.0;
                 if (p.age % 4 == 0) mc.world.addParticle(
-                    pet == 1 ? net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME
-                        : pet == 2 ? net.minecraft.particle.ParticleTypes.HEART : net.minecraft.particle.ParticleTypes.NOTE,
+                    petParticle(),
                     p.getX() + Math.cos(k) * 0.9, p.getY() + 1.7 + Math.sin(k * 2) * 0.15, p.getZ() + Math.sin(k) * 0.9, 0, 0, 0);
             }
             var nv = net.minecraft.entity.effect.StatusEffects.NIGHT_VISION;
@@ -77,6 +76,18 @@ public class Borsh implements ClientModInitializer {
                     p.getX() + rnd() * 18, p.getY() + Math.random() * 3, p.getZ() + rnd() * 18, 0, 0.01, 0);
             wasGround = p.isOnGround();
         });
+    }
+
+    private static net.minecraft.particle.ParticleEffect petParticle() {
+        return switch (pet) {
+            case 1 -> net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME;
+            case 2 -> net.minecraft.particle.ParticleTypes.HEART;
+            case 4 -> net.minecraft.particle.ParticleTypes.SNOWFLAKE;
+            case 5 -> net.minecraft.particle.ParticleTypes.END_ROD;
+            case 6 -> net.minecraft.particle.ParticleTypes.CHERRY_LEAVES;
+            case 7 -> new DustParticleEffect(0xC2185B, 1f);
+            default -> net.minecraft.particle.ParticleTypes.NOTE;
+        };
     }
 
     private static void sound(String name, float volume) {
