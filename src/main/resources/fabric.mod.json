@@ -1,0 +1,3 @@
+{"schemaVersion":1,"id":"borshvisual","version":"1.0.0","name":"Borsh Visual","environment":"client",
+"entrypoints":{"client":["ua.borsh.Borsh"]},"mixins":["borsh.mixins.json"],
+"depends":{"minecraft":"1.21.4","fabricloader":">=0.16.0","fabric-api":"*"}}

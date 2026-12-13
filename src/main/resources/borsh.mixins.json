@@ -1,0 +1,2 @@
+{"required":true,"package":"ua.borsh.mixin","compatibilityLevel":"JAVA_21",
+"client":["WorldMixin","FogMixin","ZoomMixin","CrosshairMixin","TitleMixin"],"injectors":{"defaultRequire":1}}
