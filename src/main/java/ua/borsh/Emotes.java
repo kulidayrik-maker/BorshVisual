@@ -11,8 +11,8 @@ import java.time.Duration;
 import java.util.*;
 
 /**
- * Синхронизация между игроками с Borsh Visual: кто в сети, чей питомец, кто танцует.
- * Чужие питомцы и анимации видны только друзьям (см. {@link Friends}), у которых тоже стоит Borsh Visual.
+ * Синхронизация между игроками с Borsh Visual: присутствие, питомцы, косметика и анимации.
+ * Чужие питомцы, косметика и анимации видны только друзьям (см. {@link Friends}), у которых тоже стоит Borsh Visual.
  */
 public class Emotes {
     // Адрес Firebase Realtime Database, например "https://имя-default-rtdb.firebaseio.com"
@@ -43,6 +43,7 @@ public class Emotes {
     private static final Map<UUID, Anim> active = new HashMap<>();      // я и друзья, которые сейчас танцуют
     private static final Map<UUID, String> users = new HashMap<>();     // кто сейчас в сети с Borsh Visual на этом сервере
     private static final Map<UUID, Integer> pets = new HashMap<>();     // их питомцы
+    private static final Map<UUID, Integer> cosmetics = new HashMap<>(); // их косметические эффекты
     private static final Map<UUID, Long> lastBeat = new HashMap<>(), lastChange = new HashMap<>(), seenT = new HashMap<>();
     private static String room = "";
     private static UUID self;
@@ -96,6 +97,7 @@ public class Emotes {
         sv.addProperty(".sv", "timestamp");
         o.addProperty("n", mc.player.getName().getString());
         o.addProperty("p", Borsh.pet);
+        o.addProperty("c", Borsh.cosmetic);
         o.add("h", sv);
         send(mc, o.toString());
     }
@@ -147,7 +149,7 @@ public class Emotes {
         first = true;
         busy = false;
         nextBeat = nextPoll = 0;
-        users.clear(); pets.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
+        users.clear(); pets.clear(); cosmetics.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
         active.keySet().removeIf(id -> !id.equals(self));
     }
 
@@ -185,10 +187,13 @@ public class Emotes {
             boolean me = pl.getUuid().equals(self);
             if (pl.isSpectator() || !me && !visible(pl)) continue;
             int pet = me ? Borsh.pet : pets.getOrDefault(pl.getUuid(), 0);
-            if (pet <= 0 || pl.age % 4 != 0) continue;
-            double k = now / 500.0 + (pl.getUuid().hashCode() & 7);
-            mc.world.addParticle(petParticle(pet),
-                pl.getX() + Math.cos(k) * 0.9, pl.getY() + 1.7 + Math.sin(k * 2) * 0.15, pl.getZ() + Math.sin(k) * 0.9, 0, 0, 0);
+            if (pet > 0 && pl.age % 4 == 0) {
+                double k = now / 500.0 + (pl.getUuid().hashCode() & 7);
+                mc.world.addParticle(petParticle(pet),
+                    pl.getX() + Math.cos(k) * 0.9, pl.getY() + 1.7 + Math.sin(k * 2) * 0.15, pl.getZ() + Math.sin(k) * 0.9, 0, 0, 0);
+            }
+            int cosmetic = me ? Borsh.cosmetic : cosmetics.getOrDefault(pl.getUuid(), 0);
+            if (cosmetic > 0) cosmeticEffect(mc, pl, cosmetic, now);
         }
     }
 
@@ -206,6 +211,7 @@ public class Emotes {
         long now = System.currentTimeMillis();
         Map<UUID, String> aliveUsers = new HashMap<>();
         Map<UUID, Integer> alivePets = new HashMap<>();
+        Map<UUID, Integer> aliveCosmetics = new HashMap<>();
         try {
             JsonElement root = JsonParser.parseString(body);
             if (root.isJsonObject()) for (var en : root.getAsJsonObject().entrySet()) {
@@ -226,18 +232,32 @@ public class Emotes {
                 if (!alive || id.equals(self)) continue;
                 aliveUsers.put(id, o.has("n") ? o.get("n").getAsString() : "");
                 alivePets.put(id, o.has("p") ? o.get("p").getAsInt() : 0);
+                aliveCosmetics.put(id, o.has("c") ? Math.max(0, Math.min(5, o.get("c").getAsInt())) : 0);
 
                 if (!first && o.has("e") && (prevT == null || prevT != t)) {
                     var pl = mc.world.getPlayerByUuid(id);
                     int type = o.get("e").getAsInt();
                     if (pl == null || !Friends.has(pl.getName().getString())) continue;      // анимации видят только друзья
-                    if (type >= 0 && type < NAMES.length) active.put(id, new Anim(type));
-                    else { var a = active.get(id); if (a != null && a.stop == 0) a.stop = now; }
+                    if (type >= 0 && type < NAMES.length) {
+                        active.put(id, new Anim(type));
+                        Hud.notify("Друг начал анимацию", pl.getName().getString() + " — " + NAMES[type]);
+                    } else { var a = active.get(id); if (a != null && a.stop == 0) a.stop = now; }
+                }
+            }
+            if (!first) {
+                for (var entry : aliveUsers.entrySet()) {
+                    if (Friends.has(entry.getValue()) && !users.containsKey(entry.getKey()))
+                        Hud.notify("Друг в сети", entry.getValue() + " подключился к Borsh Visual");
+                }
+                for (var entry : users.entrySet()) {
+                    if (Friends.has(entry.getValue()) && !aliveUsers.containsKey(entry.getKey()))
+                        Hud.notify("Друг вышел", entry.getValue() + " больше не в сети");
                 }
             }
             first = false;
             users.clear(); users.putAll(aliveUsers);
             pets.clear(); pets.putAll(alivePets);
+            cosmetics.clear(); cosmetics.putAll(aliveCosmetics);
             active.keySet().removeIf(id -> !id.equals(self) && !users.containsKey(id));
         } catch (RuntimeException ex) { ex.printStackTrace(); }
     }
@@ -263,6 +283,52 @@ public class Emotes {
 
     private static void dust(MinecraftClient mc, double x, double y, double z, int color) {
         mc.world.addParticle(new DustParticleEffect(color, 0.8f), x, y, z, 0, 0, 0);
+    }
+
+    /** Косметика вокруг персонажа: эффекты видны друзьям, у которых тоже установлен Borsh Visual. */
+    private static void cosmeticEffect(MinecraftClient mc, PlayerEntity p, int type, long now) {
+        double x = p.getX(), y = p.getY(), z = p.getZ();
+        double phase = now / 240.0 + (p.getUuid().hashCode() & 15);
+        switch (type) {
+            case 1 -> { // Halo — вращающееся кольцо над головой
+                if (p.age % 2 != 0) return;
+                double a = phase;
+                mc.world.addParticle(ParticleTypes.END_ROD, x + Math.cos(a) * 0.42, y + 2.35, z + Math.sin(a) * 0.42, 0, 0, 0);
+            }
+            case 2 -> { // Wings — две симметричные дуги за плечами
+                if (p.age % 2 != 0) return;
+                double yaw = Math.toRadians(p.getYaw());
+                double backX = Math.sin(yaw), backZ = -Math.cos(yaw);
+                double sideX = Math.cos(yaw), sideZ = Math.sin(yaw);
+                for (int side : new int[]{-1, 1}) for (int i = 0; i < 3; i++) {
+                    double spread = 0.28 + i * 0.16;
+                    double lift = 1.15 + i * 0.16 + Math.sin(phase + i) * 0.035;
+                    mc.world.addParticle(ParticleTypes.END_ROD,
+                        x + backX * 0.28 + sideX * spread * side,
+                        y + lift,
+                        z + backZ * 0.28 + sideZ * spread * side, 0, 0, 0);
+                }
+            }
+            case 3 -> { // Aura — мягкое огненное кольцо вокруг тела
+                if (p.age % 2 != 0) return;
+                double a = phase * 0.75;
+                mc.world.addParticle(ParticleTypes.SOUL_FIRE_FLAME,
+                    x + Math.cos(a) * 0.58, y + 0.25 + Math.floorMod(p.age, 20) / 18.0,
+                    z + Math.sin(a) * 0.58, 0, 0.015, 0);
+            }
+            case 4 -> { // Hearts — сердца над персонажем
+                if (p.age % 10 == 0) mc.world.addParticle(ParticleTypes.HEART,
+                    x + Math.sin(phase) * 0.35, y + 2.1, z + Math.cos(phase) * 0.35, 0, 0.025, 0);
+            }
+            case 5 -> { // Sparks — электрические искры у плеч и ботинок
+                if (p.age % 3 == 0) {
+                    double a = phase * 1.4;
+                    mc.world.addParticle(ParticleTypes.ELECTRIC_SPARK,
+                        x + Math.cos(a) * 0.36, y + (p.age % 2 == 0 ? 1.45 : 0.18), z + Math.sin(a) * 0.36, 0, 0, 0);
+                }
+            }
+            default -> { }
+        }
     }
 
     private static ParticleEffect petParticle(int pet) {

@@ -3,13 +3,13 @@
 Запуск из исходников:  pip install -r requirements.txt  &&  python borsh_launcher.py
 """
 import base64, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback
-import urllib.error, urllib.request, uuid
+import urllib.error, urllib.request, urllib.parse, uuid
 from pathlib import Path
 
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.7.0"
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -86,8 +86,8 @@ def find_mod_jar():
 
 
 class Config(dict):
-    DEFAULTS = {"nick": "", "pet": 0, "ram": 0, "playtime": 0, "skin_model": "auto-detect",
-                "premium_name": "", "premium_uuid": ""}
+    DEFAULTS = {"nick": "", "pet": 0, "cosmetic": 0, "kill_effect": "", "ram": 0, "playtime": 0, "skin_model": "auto-detect",
+                "premium_name": "", "premium_uuid": "", "profiles": []}
 
     def __init__(self):
         super().__init__(self.DEFAULTS)
@@ -98,8 +98,25 @@ class Config(dict):
         if not NICK_RE.match(str(self["nick"])):
             user = re.sub(r"[^A-Za-z0-9_]", "", os.getenv("USERNAME", ""))[:16]
             self["nick"] = user if len(user) >= 3 else "Player"
+        try: self["pet"] = max(0, min(7, int(self.get("pet", 0))))
+        except (TypeError, ValueError): self["pet"] = 0
+        try: self["cosmetic"] = max(0, min(5, int(self.get("cosmetic", 0))))
+        except (TypeError, ValueError): self["cosmetic"] = 0
+        self["kill_effect"] = "SHAHED" if str(self.get("kill_effect", "")).upper() == "SHAHED" else ""
         if not self["ram"]:
             self["ram"] = 4 if total_ram_gb() >= 8 else 2
+        profiles = self.get("profiles")
+        if not isinstance(profiles, list):
+            profiles = []
+        clean = []
+        for name in profiles:
+            name = str(name)
+            if NICK_RE.fullmatch(name) and name.casefold() not in [x.casefold() for x in clean]:
+                clean.append(name)
+        if str(self["nick"]).casefold() not in [x.casefold() for x in clean]:
+            clean.insert(0, str(self["nick"]))
+        self["profiles"] = clean
+        self.save()
 
     def save(self):
         try:
@@ -128,6 +145,64 @@ class Api:
     def _fabric_id(self) -> str:
         return f"fabric-loader-{LOADER}-{MC}"
 
+    def _friends_file(self) -> Path:
+        # gameDirectory у Fabric равен .minecraft/borsh, поэтому это тот же config,
+        # который использует Friends.java внутри игры.
+        return self._inst() / "config" / "borshfriends.txt"
+
+    def friends(self):
+        path = self._friends_file()
+        try:
+            if not path.exists():
+                return {"ok": True, "friends": []}
+            result, seen = [], set()
+            for line in path.read_text(encoding="utf-8").splitlines():
+                nick = line.strip()
+                key = nick.lower()
+                if NICK_RE.fullmatch(nick) and key not in seen:
+                    result.append(nick)
+                    seen.add(key)
+            result.sort(key=str.casefold)
+            return {"ok": True, "friends": result}
+        except (OSError, UnicodeError) as e:
+            log("friends read failed", e)
+            return {"ok": False, "error": "Не удалось прочитать список друзей"}
+
+    def add_friend(self, nick):
+        nick = str(nick).strip()
+        if not NICK_RE.fullmatch(nick):
+            return {"ok": False, "error": "Ник: 3–16 символов, латиница, цифры и _"}
+        if nick.casefold() == str(self.cfg["nick"]).casefold():
+            return {"ok": False, "error": "Нельзя добавить самого себя"}
+        current = self.friends()
+        if not current["ok"]:
+            return current
+        if any(n.casefold() == nick.casefold() for n in current["friends"]):
+            return {"ok": False, "error": "Этот игрок уже в друзьях"}
+        return self._write_friends(current["friends"] + [nick])
+
+    def remove_friend(self, nick):
+        nick = str(nick).strip()
+        current = self.friends()
+        if not current["ok"]:
+            return current
+        updated = [n for n in current["friends"] if n.casefold() != nick.casefold()]
+        if len(updated) == len(current["friends"]):
+            return {"ok": False, "error": "Игрок не найден в списке"}
+        return self._write_friends(updated)
+
+    def _write_friends(self, names):
+        path = self._friends_file()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text("".join(n + "\n" for n in names), encoding="utf-8")
+            os.replace(tmp, path)
+            return {"ok": True, "friends": names}
+        except OSError as e:
+            log("friends write failed", e)
+            return {"ok": False, "error": "Не удалось сохранить список друзей"}
+
     # ── состояние ──
     def _skin_bytes(self) -> bytes:
         if SKIN_FILE.exists():
@@ -148,7 +223,7 @@ class Api:
         c, mc, jar = self.cfg, self._mc(), find_mod_jar()
         m = re.search(r"(\d+\.\d+\.\d+)", jar.name) if jar else None
         st = self.status()
-        return {"version": APP_VERSION, "nick": c["nick"], "pet": c["pet"], "ram": c["ram"], "playtime": c["playtime"],
+        return {"version": APP_VERSION, "nick": c["nick"], "pet": c["pet"], "cosmetic": c.get("cosmetic", 0), "kill_effect": c.get("kill_effect", ""), "ram": c["ram"], "playtime": c["playtime"],
                 "skin": data_url(self._skin_bytes()), "model": c["skin_model"],
                 "mc_dir": str(mc), "inst_dir": str(self._inst()), "mc_found": mc.exists(),
                 "mc_version": MC, "fabric_version": LOADER, "fabric_api": FABRIC_API,
@@ -161,11 +236,73 @@ class Api:
             return {"ok": False, "error": "Ник: 3–16 символов, латиница, цифры и _"}
         if self.cfg["premium_name"] and nick.lower() != self.cfg["premium_name"].lower():
             self.cfg["premium_uuid"] = self.cfg["premium_name"] = ""     # другой ник — скин с аккаунта в игре не подтянется
-        self.cfg["nick"] = nick; self.cfg.save()
+        self.cfg["nick"] = nick
+        if not any(n.casefold() == nick.casefold() for n in self.cfg["profiles"]):
+            self.cfg["profiles"].append(nick)
+        self.cfg.save()
         return {"ok": True, "nick": nick}
+
+    def profiles(self):
+        return {"ok": True, "profiles": [{"nick": n, "active": n.casefold() == self.cfg["nick"].casefold(),
+                                          "type": "Offline"} for n in self.cfg["profiles"]]}
+
+    def add_profile(self, nick):
+        nick = str(nick).strip()
+        if not NICK_RE.fullmatch(nick):
+            return {"ok": False, "error": "Ник: 3–16 символов, латиница, цифры и _"}
+        if any(n.casefold() == nick.casefold() for n in self.cfg["profiles"]):
+            return {"ok": False, "error": "Аккаунт с таким ником уже есть"}
+        self.cfg["profiles"].append(nick)
+        self.cfg.save()
+        return self.profiles()
+
+    def select_profile(self, nick):
+        nick = str(nick).strip()
+        found = next((n for n in self.cfg["profiles"] if n.casefold() == nick.casefold()), None)
+        if not found:
+            return {"ok": False, "error": "Профиль не найден"}
+        self.cfg["nick"] = found
+        self.cfg["premium_name"] = self.cfg["premium_uuid"] = ""
+        self.cfg.save()
+        return {"ok": True, "nick": found, **self.profiles()}
+
+    def remove_profile(self, nick):
+        nick = str(nick).strip()
+        if nick.casefold() == self.cfg["nick"].casefold():
+            return {"ok": False, "error": "Нельзя удалить активный профиль"}
+        before = len(self.cfg["profiles"])
+        self.cfg["profiles"] = [n for n in self.cfg["profiles"] if n.casefold() != nick.casefold()]
+        if len(self.cfg["profiles"]) == before:
+            return {"ok": False, "error": "Профиль не найден"}
+        self.cfg.save()
+        return self.profiles()
 
     def set_pet(self, i):
         self.cfg["pet"] = max(0, min(7, int(i))); self.cfg.save(); return True
+
+    def set_cosmetic(self, i):
+        self.cfg["cosmetic"] = max(0, min(5, int(i))); self.cfg.save(); return True
+
+    def set_kill_effect(self, effect):
+        self.cfg["kill_effect"] = "SHAHED" if str(effect).upper() == "SHAHED" else ""
+        self.cfg.save()
+        inst = self._inst()
+        try:
+            cfg = inst / "config"; cfg.mkdir(parents=True, exist_ok=True)
+            (cfg / "borshkillfx.txt").write_text(self.cfg["kill_effect"], encoding="utf-8")
+        except OSError as e:
+            log("kill effect config write failed", e)
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    def preview_kill_effect(self):
+        inst = self._inst()
+        try:
+            cfg = inst / "config"; cfg.mkdir(parents=True, exist_ok=True)
+            (cfg / "borshkilldemo.txt").write_text("1", encoding="utf-8")
+            return {"ok": True}
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
 
     def set_ram(self, gb):
         self.cfg["ram"] = max(2, min(16, int(gb))); self.cfg.save(); return True
@@ -232,6 +369,56 @@ class Api:
             pass
         self.cfg["skin_model"] = "auto-detect"; self.cfg.save()
         return {"ok": True, "skin": data_url(self._skin_bytes()), "model": "auto-detect"}
+
+
+    def install_modrinth(self, project_id, game_version="1.21.4"):
+        """Install the latest Fabric Modrinth release compatible with the selected MC version."""
+        project_id = str(project_id).strip()
+        game_version = str(game_version).strip()
+        if not re.fullmatch(r"[A-Za-z0-9]{8}", project_id):
+            return {"ok": False, "error": "Некорректный ID проекта Modrinth"}
+        if game_version not in ("1.21.4", "1.21.1", "1.20.6"):
+            return {"ok": False, "error": "Эта версия Minecraft пока не поддерживается"}
+        try:
+            url = ("https://api.modrinth.com/v2/project/" + project_id +
+                   "/version?game_versions=" + urllib.parse.quote(json.dumps([game_version])) +
+                   "&loaders=" + urllib.parse.quote(json.dumps(["fabric"])))
+            versions = json.loads(http_get(url, timeout=25))
+            if not versions:
+                return {"ok": False, "error": "Нет релиза для Fabric и Minecraft " + game_version}
+            version = versions[0]
+            required = [d for d in version.get("dependencies", []) if d.get("dependency_type") == "required"]
+            if required:
+                return {"ok": False, "error": "У мода есть обязательные зависимости. Сначала установи их отдельно: " +
+                        ", ".join(str(d.get("project_id") or d.get("version_id") or "dependency") for d in required[:4])}
+            file = next((f for f in version.get("files", []) if f.get("primary")), None)
+            if not file:
+                file = next(iter(version.get("files", [])), None)
+            if not file or not str(file.get("filename", "")).lower().endswith(".jar"):
+                return {"ok": False, "error": "У релиза не найден JAR-файл"}
+            data = http_get(file["url"], timeout=60)
+            if len(data) > 100 * 1024 * 1024:
+                return {"ok": False, "error": "Файл слишком большой (лимит 100 МБ)"}
+            expected = (file.get("hashes") or {}).get("sha512")
+            if expected and hashlib.sha512(data).hexdigest().lower() != expected.lower():
+                return {"ok": False, "error": "Контрольная сумма файла не совпала"}
+            target_dir = self._inst() / "mods"
+            target_dir.mkdir(parents=True, exist_ok=True)
+            filename = re.sub(r"[^A-Za-z0-9._ -]", "_", file["filename"])
+            target = target_dir / filename
+            if target.exists():
+                return {"ok": True, "name": file["filename"], "already_installed": True}
+            tmp = target.with_suffix(target.suffix + ".part")
+            tmp.write_bytes(data)
+            os.replace(tmp, target)
+            log("Modrinth installed", project_id, filename, game_version)
+            return {"ok": True, "name": file["filename"]}
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "error": f"Modrinth вернул HTTP {e.code}"}
+        except (urllib.error.URLError, OSError, TimeoutError) as e:
+            return {"ok": False, "error": "Не удалось скачать мод: " + str(e)}
+        except (ValueError, KeyError, TypeError) as e:
+            return {"ok": False, "error": "Не удалось обработать релиз Modrinth: " + str(e)}
 
     # ── окно ──
     def minimize(self):
@@ -320,8 +507,10 @@ class Api:
             if not dst.exists() or dst.stat().st_size != jar.stat().st_size or dst.read_bytes() != jar.read_bytes():
                 shutil.copyfile(jar, dst)
 
-            # 5) настройки для мода (питомец) и русский язык по умолчанию
+            # 5) настройки для мода (питомец и косметика) и русский язык по умолчанию
             (inst / "config" / "borshpet.txt").write_text(str(self.cfg["pet"]), encoding="utf-8")
+            (inst / "config" / "borshcosmetic.txt").write_text(str(max(0, min(5, int(self.cfg.get("cosmetic", 0))))), encoding="utf-8")
+            (inst / "config" / "borshkillfx.txt").write_text(str(self.cfg.get("kill_effect", "")), encoding="utf-8")
             if not (inst / "options.txt").exists():
                 (inst / "options.txt").write_text("lang:ru_ru\n", encoding="utf-8")
 

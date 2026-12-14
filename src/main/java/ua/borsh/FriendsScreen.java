@@ -24,6 +24,7 @@ public class FriendsScreen extends Screen {
         long now = System.currentTimeMillis();
         if (now - refreshed < 500) return;
         refreshed = now;
+        Friends.reloadIfChanged();
         friends = new ArrayList<>(Friends.names());
         friends.sort(Comparator.comparing((String n) -> !Emotes.online(n)).thenComparing(String.CASE_INSENSITIVE_ORDER));
         others = Emotes.nearby();
@@ -53,7 +54,7 @@ public class FriendsScreen extends Screen {
             Draw.round(c, x - i, y - i, 320 + i * 2, 230 + i * 2, 10 + i, (20 * (4 - i)) << 24 | Config.color());
         Draw.round(c, x, y, 320, 230, 10, 0xF513121A);
         c.drawTextWithShadow(textRenderer, "✦ ДРУЗЬЯ", x + 12, y + 11, accent);
-        c.drawTextWithShadow(textRenderer, "видят твоего питомца и анимации", x + 150, y + 11, 0xFF66636F);
+        c.drawTextWithShadow(textRenderer, "видят питомца, косметику и анимации", x + 150, y + 11, 0xFF66636F);
 
         Draw.round(c, x + 12, y + 28, 216, 18, 6, 0xFF1F1D28);
         boolean blink = System.currentTimeMillis() / 500 % 2 == 0;

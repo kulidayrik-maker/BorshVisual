@@ -1,2 +1,1 @@
-{"required":true,"package":"ua.borsh.mixin","compatibilityLevel":"JAVA_21",
-"client":["WorldMixin","FogMixin","ZoomMixin","CrosshairMixin","TitleMixin","TimeMixin","SwingMixin","StretchMixin","PoseMixin"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"ua.borsh.mixin","compatibilityLevel":"JAVA_21","client":["WorldMixin","FogMixin","ZoomMixin","CrosshairMixin","TitleMixin","TimeMixin","SwingMixin","StretchMixin","PoseMixin","AntiFireMixin","NoHurtCamMixin","WeatherMixin","PumpkinOverlayMixin"],"injectors":{"defaultRequire":1}}

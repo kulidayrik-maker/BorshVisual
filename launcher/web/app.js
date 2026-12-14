@@ -20,27 +20,47 @@ const ICON = {
   spark: SVG('<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>'),
   check: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   download: SVG('<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 19h16"/>'),
+  users: SVG('<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/>'),
+  userPlus: SVG('<path d="M15 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>'),
+  search: SVG('<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/>'),
+  layers: SVG('<path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>'),
 };
 function paintIcons(root = document) {
   $$("i[data-i]", root).forEach(el => { el.innerHTML = ICON[el.dataset.i] || ""; });
 }
 
 const ANIMS = [["idle", "Стойка"], ["walk", "Ходьба"], ["run", "Бег"], ["wave", "Привет"], ["fly", "Полёт"], ["crouch", "Присед"]];
+const COSMETICS = [
+  { id: 0, icon: "○", name: "Без эффекта", desc: "Обычный внешний вид" },
+  { id: 1, icon: "◉", name: "Гало", desc: "Светящееся кольцо над головой" },
+  { id: 2, icon: "✧", name: "Крылья", desc: "Две светящиеся дуги за спиной" },
+  { id: 3, icon: "♨", name: "Аура", desc: "Мягкое пламя вокруг персонажа" },
+  { id: 4, icon: "♥", name: "Сердца", desc: "Летающие сердечки" },
+  { id: 5, icon: "⚡", name: "Искры", desc: "Электрические вспышки" },
+];
+COSMETICS.forEach((x,i) => { x.category = i === 2 ? "wings" : i === 0 ? "all" : "halo"; x.rarity = i === 0 ? "БАЗОВАЯ" : i === 2 ? "ЛЕГЕНДАРНАЯ" : "ЭПИЧЕСКАЯ"; });
 let api = null, S = null, started = false, busy = false, toastTimer = 0;
 
 /* ───────── демо-бэкенд (когда открыто не в лаунчере) ───────── */
 const mock = (() => {
-  const st = { nick: "Borsh", pet: 1, ram: 4, playtime: 11 * 3600 + 57 * 60, installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
+  const st = { nick: "Borsh", pet: 1, cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
   const ok = v => new Promise(r => setTimeout(() => r(v), 60));
   return {
-    init: () => ok({ ...st, version: "1.0.0", skin: window.DEFAULT_SKIN, model: "auto-detect",
+    init: () => ok({ ...st, version: "1.5.0", skin: window.DEFAULT_SKIN, model: "auto-detect",
       mc_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft", inst_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft\\borsh", mc_found: true,
-      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.0.0" }),
+      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.5.0" }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
-    set_pet: i => ok(st.pet = i), set_ram: g => ok(st.ram = g),
+    profiles: () => ok({ok:true,profiles:[{nick:st.nick,active:true,type:"Offline"}]}),
+    add_profile: n => ok({ok:false,error:"Добавление профилей доступно в приложении."}),
+    select_profile: n => ok({ok:false,error:"Переключение профилей доступно в приложении."}),
+    remove_profile: n => ok({ok:false,error:"Удаление профилей доступно в приложении."}),
+    set_pet: i => ok(st.pet = i), set_cosmetic: i => ok(st.cosmetic = i), set_kill_effect: v => ok(st.kill_effect = v), preview_kill_effect: () => ok(true), set_ram: g => ok(st.ram = g),
     pick_skin: () => ok({ ok: false, cancelled: true }),
     fetch_skin: () => ok({ ok: false, error: "В демо-режиме недоступно" }),
+    friends: () => ok({ ok: true, friends: [...st.friends] }),
+    add_friend: n => ok(!/^[A-Za-z0-9_]{3,16}$/.test(n) ? { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" } : n.toLowerCase() === st.nick.toLowerCase() ? { ok: false, error: "Нельзя добавить самого себя" } : st.friends.some(x => x.toLowerCase() === n.toLowerCase()) ? { ok: false, error: "Этот игрок уже в друзьях" } : (st.friends.push(n), { ok: true, friends: [...st.friends] })),
+    remove_friend: n => ok((st.friends = st.friends.filter(x => x.toLowerCase() !== n.toLowerCase()), { ok: true, friends: [...st.friends] })),
     reset_skin: () => ok({ ok: true, skin: window.DEFAULT_SKIN, model: "auto-detect" }),
     open_folder: () => ok(true), minimize: () => ok(), close: () => ok(),
     launch() {
@@ -108,6 +128,31 @@ function renderPets() {
   $("#petCurrent").textContent = cur && cur.grid ? cur.name : "нет";
 }
 
+function renderCosmetics() {
+  const list = $("#cosmeticList"); list.innerHTML = "";
+  COSMETICS.forEach(item => {
+    const b = document.createElement("button");
+    b.className = "pet" + (item.id === S.cosmetic ? " sel" : "");
+    b.innerHTML = `<span class="cosmetic-icon">${item.icon}</span><div class="tx"><b>${item.name}</b><small>${item.desc}</small></div><span class="tick"><i data-i="check"></i></span>`;
+    b.onclick = async () => {
+      S.cosmetic = item.id; await api.set_cosmetic(item.id); renderCosmetics();
+      toast("Косметика выбрана", item.name);
+    };
+    list.appendChild(b);
+  });
+  paintIcons(list);
+  const current = COSMETICS.find(item => item.id === S.cosmetic);
+  $("#cosmeticCurrent").textContent = current ? current.name : "нет";
+}
+
+
+function renderKillEffects() {
+  const active = S.kill_effect === "SHAHED";
+  $("#killSelect").textContent = active ? "Отключить эффект" : "Выбрать эффект";
+  $("#killStatus").textContent = active ? "Активен: SHAHED" : "Не выбран";
+  $("#shahedCard").classList.toggle("selected", active);
+}
+
 function renderCards() {
   const i = S.installed, row = $("#cardRow");
   const cards = [
@@ -139,8 +184,172 @@ async function applySkin(skin, model) {
 
 function setView(v) {
   $("#app").dataset.view = v;
+  const skinCanvas=$("#skinCanvas"), accountPreview=$("#accountPreview"), stage=$("#stage");
+  if(v==="accounts" && skinCanvas.parentElement!==accountPreview) accountPreview.appendChild(skinCanvas);
+  else if(v!=="accounts" && skinCanvas.parentElement!==stage) stage.appendChild(skinCanvas);
+  requestAnimationFrame(()=>{const host=v==="accounts"?accountPreview:stage;if(host&&host.clientWidth>0&&host.clientHeight>0)BorshViewer.resize(host.clientWidth,host.clientHeight);});
   $$(".nav[data-view]").forEach(b => b.classList.toggle("active", b.dataset.view === v));
-  if (v !== "settings") requestAnimationFrame(fitCanvas);
+  if (v === "friends") refreshFriends();
+  if (v === "cosmetics") { renderCosmetics(); renderCatalog(); }
+  if (v === "killfx") renderKillEffects();
+  if (v === "accounts") renderProfile();
+  if (v === "mods") renderMods();
+  if (v === "instances") renderInstances();
+  if (!["settings","friends","cosmetics","accounts","mods","killfx","instances","assistant"].includes(v)) requestAnimationFrame(fitCanvas);
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "'":"&#39;"}[ch]));
+}
+
+
+let catalogFilter = "all", modFilter = "all", catalogSelected = 0;
+function renderCatalog() {
+  const grid = $("#catalogGrid"); if (!grid) return;
+  let items = COSMETICS.filter(x => {
+    const q = ($("#cosmeticSearch")?.value || "").trim().toLowerCase();
+    const categoryOk = catalogFilter === "all" || x.category === catalogFilter || (catalogFilter === "trail" && [4,5].includes(x.id));
+    return categoryOk && (!q || (x.name+" "+x.desc).toLowerCase().includes(q));
+  });
+  if ($("#cosmeticSort")?.value === "az") items.sort((a,b) => a.name.localeCompare(b.name,"ru"));
+  $("#catalogCount").textContent = `${items.length} предметов`;
+  grid.innerHTML = items.map(x => `<button class="cosmetic-card${x.id===S.cosmetic?" equipped":""}${x.id===catalogSelected?" focused":""}" data-id="${x.id}"><span class="cosmetic-art art-${x.id}">${escapeHtml(x.icon)}</span><span class="cosmetic-rarity">${x.rarity}</span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.desc)}</small><span class="cosmetic-card-foot">${x.id===S.cosmetic?"✓ Надето":"Выбрать"}<i>›</i></span></button>`).join("") || `<div class="empty-state">Ничего не найдено. Попробуй изменить запрос.</div>`;
+  $$(".cosmetic-card",grid).forEach(b=>b.onclick=()=>{catalogSelected=+b.dataset.id;updateCatalogPreview();renderCatalog();});
+  updateCatalogPreview();
+}
+function updateCatalogPreview() {
+  const item=COSMETICS.find(x=>x.id===catalogSelected)||COSMETICS[0];
+  $("#catalogSelectedName").textContent=item.name; $("#catalogSelectedDesc").textContent=item.desc;
+  $("#catalogSelectedState").textContent=item.id===S.cosmetic?"Уже активно":"Готово к применению";
+  $("#catalogApply").textContent=item.id===S.cosmetic?"Уже применено":"Применить косметику";
+  $("#catalogApply").disabled=item.id===S.cosmetic;
+  $("#catalogApply").onclick=async()=>{S.cosmetic=item.id;await api.set_cosmetic(item.id);renderCosmetics();renderCatalog();toast("Косметика применена",item.name);};
+}
+async function renderProfile() {
+  const n=S.nick||"Player";
+  $("#profileNick").textContent=n;
+  $("#accountAvatarLarge").textContent=n.slice(0,1).toUpperCase();
+  $("#profileNickInput").value=n;
+  const r=api.profiles?await api.profiles():{profiles:[{nick:n,active:true,type:"Offline"}]};
+  const profiles=r.profiles||[{nick:n,active:true,type:"Offline"}];
+  $("#accountProfiles").innerHTML=profiles.map(p=>`<button class="account-profile${p.active?" active":""}" data-profile="${escapeHtml(p.nick)}"><span class="mini-avatar">${escapeHtml(p.nick.slice(0,1).toUpperCase())}</span><span><b>${escapeHtml(p.nick)}</b><small>${p.active?"Текущий профиль":p.type||"Offline"}</small></span>${p.active?'<i class="profile-check" data-i="check"></i>':'<small>Выбрать</small>'}</button>`).join("");
+  paintIcons($("#accountProfiles"));
+  $$("#accountProfiles [data-profile]").forEach(b=>b.onclick=async()=>{if(b.dataset.profile===S.nick)return;const x=await api.select_profile(b.dataset.profile);if(!x.ok)return toast("Не удалось переключить",x.error||"",true);S.nick=x.nick;renderAccount();await renderProfile();toast("Аккаунт выбран",x.nick);});
+}
+let modsSource = "local";
+async function renderMods() {
+  const caption = $("#modsSourceCaption");
+  if (modsSource !== "local") {
+    caption.textContent = modsSource === "modrinth" ? "Каталог Modrinth · поиск по Minecraft и Fabric" : "CurseForge: каталог пока не подключён";
+    if (modsSource === "curseforge") {
+      $("#modsList").innerHTML = `<div class="empty-state">Для CurseForge требуется API-ключ разработчика. Переключись на Modrinth — его каталог доступен без ключа.</div>`;
+      $("#modsCount").textContent = "Каталог";
+      return;
+    }
+    const q = ($("#modSearch")?.value || "").trim();
+    if (!q) {
+      $("#modsList").innerHTML = `<div class="empty-state">Введи название мода для поиска в Modrinth.</div>`;
+      $("#modsCount").textContent = "Поиск";
+      return;
+    }
+    $("#modsList").innerHTML = `<div class="empty-state">Ищу моды в Modrinth…</div>`;
+    try {
+      const version = $("#modGameVersion")?.value || "1.21.4";
+      const facets = encodeURIComponent(JSON.stringify([["versions:"+version],["categories:fabric"]]));
+      const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(q)}&facets=${facets}&limit=15`;
+      const data = await fetch(url,{headers:{"Accept":"application/json"}}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();});
+      $("#modsCount").textContent = `${data.hits.length} результатов`;
+      $("#modsList").innerHTML = data.hits.map(x=>`<div class="modrinth-card"><img src="${escapeHtml(x.icon_url||"")}" onerror="this.style.visibility='hidden'"><div class="mod-copy"><b>${escapeHtml(x.title)}</b><p>${escapeHtml(x.description||"Без описания")}</p><small>${Number(x.downloads||0).toLocaleString("ru-RU")} загрузок · ${escapeHtml(x.author||"Автор")}</small></div><button class="btn" data-project="${escapeHtml(x.project_id)}">Установить</button></div>`).join("") || `<div class="empty-state">Ничего не найдено для этой версии.</div>`;
+      $$("#modsList [data-project]").forEach(b=>b.onclick=async()=>{if(!api.install_modrinth)return toast("Недоступно","Установка доступна в установленном приложении.",true);b.disabled=true;b.textContent="…";const r=await api.install_modrinth(b.dataset.project,version);b.disabled=false;b.textContent="Установить";if(r.ok)toast("Мод установлен",r.name||"Modrinth");else toast("Не удалось установить",r.error||"Ошибка",true);});
+    } catch(e) {
+      $("#modsList").innerHTML = `<div class="empty-state">Не удалось подключиться к Modrinth. Проверь интернет и попробуй снова.</div>`;
+      $("#modsCount").textContent = "Нет соединения";
+    }
+    return;
+  }
+  caption.textContent = "Компоненты текущей сборки";
+  const items=[
+    {name:"Fabric Loader",desc:"Загрузчик модификаций для Minecraft 1.21.4",kind:"core",state:"Установлен",ok:true,version:"0.16.10"},
+    {name:"Fabric API",desc:"Базовые API и события для совместимых модов",kind:"core",state:S.installed.fabricapi?"Установлен":"Будет установлен",ok:!!S.installed.fabricapi,version:S.fabric_api||"0.119.2"},
+    {name:"Borsh Visual",desc:"Косметика, визуальные эффекты, HUD и меню клиента",kind:"visual",state:S.mod_found?"Установлен":"Не найден",ok:!!S.mod_found,version:S.mod_version||"1.5.0"},
+    {name:"Borsh Launcher Bridge",desc:"Связь лаунчера с локальными настройками и профилем",kind:"visual",state:"В комплекте",ok:true,version:"1.0"}
+  ];
+  const q=($("#modSearch")?.value||"").trim().toLowerCase();
+  const shown=items.filter(x=>(modFilter==="all"||x.kind===modFilter)&&(!q||(x.name+" "+x.desc).toLowerCase().includes(q)));
+  $("#modsCount").textContent=`${shown.length} компонентов`;
+  $("#modsList").innerHTML=shown.map(x=>`<div class="mod-row"><div class="mod-icon ${x.kind}">${x.kind==="core"?"▦":"✦"}</div><div class="mod-copy"><b>${escapeHtml(x.name)}</b><p>${escapeHtml(x.desc)}</p><small>v${escapeHtml(x.version)}</small></div><span class="mod-state ${x.ok?"ok":"pending"}">${x.ok?"✓":"◷"} ${x.state}</span></div>`).join("")||`<div class="empty-state">Компоненты не найдены.</div>`;
+}
+
+function renderInstances(){
+  $("#instancePlaytime").textContent=fmtTime(S.playtime||0);
+  $("#instanceModsCount").textContent=String((S.installed?.fabricapi?3:2)+(S.mod_found?1:0));
+}
+function assistantMessage(kind, title, body, extra=""){
+  const el=document.createElement("div");el.className="assistant-message "+kind;
+  el.innerHTML=`<b>${escapeHtml(title)}</b><p>${escapeHtml(body)}</p>${extra}`;
+  $("#assistantMessages").appendChild(el);el.scrollIntoView({block:"end",behavior:"smooth"});
+}
+function diagnoseLog(raw){
+  const t=String(raw||"").toLowerCase();
+  const findings=[];
+  const add=(name,detail,fix)=>findings.push({name,detail,fix});
+  if(/failed to load required shader programs|shader compilation|shader.*failed/.test(t))
+    add("Ошибка шейдеров","Один из шейдерпаков или его ресурсы не загрузились.","Отключи шейдерпак и проверь его совместимость с Minecraft 1.21.4 и Iris. Если ошибка указывает на конкретный мод — временно отключи именно его.");
+  if(/mixin apply failed|could not find any targets|critical injection failure/.test(t))
+    add("Конфликт Mixin","Мод не смог применить внедрение к нужному классу Minecraft.","Проверь версии мода, Fabric Loader и Minecraft. Обнови или временно убери мод, указанный рядом с первой ошибкой Mixin.");
+  if(/outofmemoryerror|java heap space|gc overhead limit exceeded/.test(t))
+    add("Не хватает памяти Java","Лог содержит ошибку нехватки памяти.","Закрой тяжёлые приложения и выставь 4–6 ГБ RAM для небольшой сборки. Не выделяй больше примерно половины доступной оперативной памяти.");
+  if(/modresolutionexception|incompatible mod set|depends on.*but|requires.*version/.test(t))
+    add("Несовместимые моды","Обнаружена проблема зависимостей или версий модов.","Сверь версии каждого мода с Minecraft 1.21.4 и Fabric. Установи недостающие зависимости или убери несовместимый мод.");
+  if(/unsupportedclassversionerror|class file version/.test(t))
+    add("Неподходящая Java","Класс собран для другой версии Java.","Для Minecraft 1.21.4 используй Java 21 x64.");
+  if(/exit code -1073741819|access violation|0xc0000005/.test(t))
+    add("Сбой нативного компонента или драйвера","В логе есть признаки аварийного завершения процесса.","Обнови драйвер видеокарты, отключи оверлеи и проверь запуск без шейдеров и сторонних модов.");
+  if(!findings.length){
+    if(!raw.trim())return "Лог пустой. Вставь текст latest.log или crash-report.";
+    return "Я не нашёл знакомую сигнатуру ошибки. Пришли полный crash-report, особенно строки начиная с первой ERROR/Exception и блок Caused by. Не удаляй верхнюю часть лога.";
+  }
+  return findings.map((f,i)=>`${i+1}. ${f.name}\n${f.detail}\nЧто попробовать: ${f.fix}`).join("\n\n");
+}
+function sendAssistant(){
+  const raw=$("#assistantInput").value.trim();if(!raw)return toast("Добавь описание или лог","Поле пока пустое.",true);
+  assistantMessage("user","Ты",raw.length>1300?raw.slice(0,1300)+"…":raw);
+  const answer=diagnoseLog(raw);
+  assistantMessage("bot","Результат диагностики",answer);
+  $("#assistantInput").value="";
+}
+
+function renderFriends() {
+  const list = $("#friendList");
+  const count = friends.length;
+  $("#friendCount").textContent = `${count} ${count === 1 ? "друг" : count >= 2 && count <= 4 ? "друга" : "друзей"}`;
+  if($("#friendTabCount"))$("#friendTabCount").textContent=String(count);
+  if (!count) {
+    list.innerHTML = `<div class="friends-empty"><div class="empty-icon">✦</div><b>Пока нет друзей</b><span>Добавь игрока по его нику Minecraft.</span></div>`;
+    return;
+  }
+  list.innerHTML = friends.map(name => `
+    <div class="friend-row">
+      <div class="friend-avatar">${escapeHtml(name.charAt(0).toUpperCase())}</div>
+      <div class="friend-details"><b>${escapeHtml(name)}</b><span>Друг Borsh Visual</span></div>
+      <button class="friend-remove" data-nick="${escapeHtml(name)}" title="Удалить из друзей">Убрать</button>
+    </div>`).join("");
+  $$(".friend-remove", list).forEach(button => button.onclick = async () => {
+    const name = button.dataset.nick;
+    const result = await api.remove_friend(name);
+    if (!result.ok) return toast("Не удалось удалить", result.error || "", true);
+    friends = result.friends || friends.filter(n => n.toLowerCase() !== name.toLowerCase());
+    renderFriends(); toast("Друг удалён", name);
+  });
+}
+
+let friends = [];
+async function refreshFriends() {
+  if (!api || typeof api.friends !== "function") return;
+  const result = await api.friends();
+  if (!result.ok) return toast("Список друзей недоступен", result.error || "", true);
+  friends = Array.isArray(result.friends) ? result.friends : [];
+  renderFriends();
 }
 
 function fitCanvas() {
@@ -188,7 +397,7 @@ async function start(a) {
   BorshViewer.setPet(S.pet);
   new ResizeObserver(fitCanvas).observe($("#stage")); fitCanvas();
 
-  renderAccount(); renderPets(); renderCards();
+  renderAccount(); renderPets(); renderCosmetics(); renderKillEffects(); renderCards(); renderCatalog(); renderProfile();
 
   $("#animChips").innerHTML = ANIMS.map(([k, n], i) => `<button class="achip${i ? "" : " sel"}" data-a="${k}">${n}</button>`).join("");
   $$("#animChips .achip").forEach(b => b.onclick = () => {
@@ -197,6 +406,28 @@ async function start(a) {
   $("#spin").onchange = e => BorshViewer.setSpin(e.target.checked);
 
   $$(".nav[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+  $("#cosmeticSearch").oninput = renderCatalog; $("#cosmeticSort").onchange = renderCatalog;
+  $$("#cosmeticFilters .filter-pill").forEach(b=>b.onclick=()=>{catalogFilter=b.dataset.filter;$$("#cosmeticFilters .filter-pill").forEach(x=>x.classList.toggle("active",x===b));renderCatalog();});
+  $("#modSearch").oninput = () => { if(modsSource==="local")renderMods(); else { clearTimeout(window.__modSearchTimer);window.__modSearchTimer=setTimeout(renderMods,350); } };
+  $$(".source-tab").forEach(b=>b.onclick=()=>{$$(".source-tab").forEach(x=>x.classList.toggle("active",x===b));modsSource=b.dataset.source;renderMods();});
+  $("#modGameVersion").onchange=()=>{if(modsSource!=="local" && $("#modSearch").value.trim())renderMods();};
+  $("#instancePlay").onclick=()=>$("#playBtn").click();
+  $("#btnOpenVersions").onclick=()=>api.open_folder();
+  $("#btnNewInstance").onclick=()=>toast("Создание сборок","Пока доступна основная сборка Borsh Visual 1.21.4.");
+  $("#instanceVanilla").onclick=()=>toast("Профиль Vanilla","Независимый запуск Vanilla будет добавлен отдельно; текущая кнопка запускает Borsh Visual.");
+  $("#instanceMore").onclick=()=>toast("Borsh Visual 1.21.4","Текущая основная сборка.");
+  $("#instanceSearch").oninput=e=>{$("#instanceGrid").style.opacity=e.target.value.trim()&&!/borsh|visual|1\.21\.4/i.test(e.target.value)?"0.35":"1";};
+  $("#assistantSend").onclick=sendAssistant;
+  $("#assistantInput").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendAssistant();}};
+  $("#assistantClear").onclick=()=>{$("#assistantMessages").innerHTML="";$("#assistantInput").value="";};
+  $("#assistantNew").onclick=()=>{$("#assistantMessages").innerHTML="";assistantMessage("bot","Новый чат","Опиши проблему или вставь лог вылета Minecraft.");};
+  $("#assistantCrashQuick").onclick=()=>{setView("assistant");$("#assistantInput").focus();toast("Вставь лог","Автоматическое чтение последнего лога пока не подключено.");};
+  $$("#modFilters .filter-pill").forEach(b=>b.onclick=()=>{modFilter=b.dataset.filter;$$("#modFilters .filter-pill").forEach(x=>x.classList.toggle("active",x===b));renderMods();});
+  $("#profileNickSave").onclick=async()=>{const r=await api.set_nick($("#profileNickInput").value.trim());if(!r.ok)return toast("Ник не подошёл",r.error||"",true);S.nick=r.nick;renderAccount();renderProfile();toast("Профиль обновлён",r.nick);};
+  $("#profileNickInput").onkeydown=e=>{if(e.key==="Enter")$("#profileNickSave").click();};
+  $("#addProfileBtn").onclick=async()=>{const n=$("#newProfileNick").value.trim();if(!n)return toast("Введи ник","",true);const r=await api.add_profile(n);if(!r.ok)return toast("Не удалось добавить",r.error||"",true);$("#newProfileNick").value="";await renderProfile();toast("Профиль добавлен",n);};
+  $("#newProfileNick").onkeydown=e=>{if(e.key==="Enter")$("#addProfileBtn").click();};
+  $("#accountInfoBtn").onclick=()=>toast("Локальные профили","Это офлайн-аккаунты. Microsoft OAuth не подключён.");
   $("#tagGear").onclick = () => setView("skin");
   $("#accountBtn").onclick = () => { setView("settings"); $("#nickInput").focus(); $("#nickInput").select(); };
   $("#btnMin").onclick = () => api.minimize(); $("#btnClose").onclick = () => api.close();
@@ -208,6 +439,29 @@ async function start(a) {
     S.nick = r.nick; renderAccount(); toast("Ник сохранён", r.nick);
   };
   $("#nickInput").onkeydown = e => { if (e.key === "Enter") $("#btnNickSave").click(); };
+  const addFriend = async () => {
+    const field = $("#friendNick"), nick = field.value.trim();
+    if (!nick) return toast("Введи ник друга", "", true);
+    const result = await api.add_friend(nick);
+    if (!result.ok) return toast("Не удалось добавить", result.error || "", true);
+    friends = result.friends || friends;
+    field.value = "";
+    renderFriends(); toast("Друг добавлен", nick);
+  };
+  $("#btnFriendAdd").onclick = addFriend;
+  $("#friendNick").onkeydown = e => { if (e.key === "Enter") addFriend(); };
+  $("#btnFriendsRefresh").onclick = refreshFriends;
+  $$(".friend-tab").forEach(b=>b.onclick=()=>{$$(".friend-tab").forEach(x=>x.classList.toggle("active",x===b));if(b.dataset.friendTab==="friends"){renderFriends();}else{$("#friendList").innerHTML=`<div class="friends-empty"><div class="empty-icon">✦</div><b>${b.dataset.friendTab==="incoming"?"Входящих заявок нет":"Отправленных заявок нет"}</b><span>Сетевые заявки требуют общего сервера друзей Borsh Visual.</span></div>`;}});
+  $("#killSelect").onclick = async () => {
+    const next = S.kill_effect === "SHAHED" ? "" : "SHAHED";
+    await api.set_kill_effect(next); S.kill_effect = next; renderKillEffects();
+    toast(next ? "Kill Effect включён" : "Kill Effect выключен", next || "Без эффекта");
+  };
+  $("#killPreview").onclick = async () => {
+    const result = await api.preview_kill_effect();
+    if (result && result.ok === false) toast("Предпросмотр недоступен", result.error || "", true);
+    else toast("Предпросмотр отправлен", "Открой Minecraft с Borsh Visual.");
+  };
   $("#ram").oninput = e => { $("#ramVal").textContent = e.target.value; };
   $("#ram").onchange = e => api.set_ram(+e.target.value);
 
@@ -234,6 +488,7 @@ async function start(a) {
     if (!r.ok) { busy = false; setPlay("idle"); toast("Не удалось запустить", r.error || "", true); }
   };
   refreshStatus();
+  setTimeout(() => $("#bootSplash")?.classList.add("hide"), 1050);
 }
 
 window.addEventListener("pywebviewready", () => { if (!started) { started = true; start(window.pywebview.api); } });
