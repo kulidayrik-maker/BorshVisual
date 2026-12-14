@@ -51,7 +51,12 @@ const mock = (() => {
       mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.5.0" }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
-    profiles: () => ok({ok:true,profiles:[{nick:st.nick,active:true,type:"Offline"}]}),
+    profiles: () => ok({ok:true,profiles:[{nick:st.nick,active:true,type:"Offline",profile_type:"offline"}]}),
+    microsoft_auth_status: () => ok({configured:false,signed_in:false,active:false,name:"",client_id:"",type:"Offline"}),
+    set_microsoft_client_id: () => ok({ok:false,error:"Microsoft OAuth доступен только в установленном приложении."}),
+    login_microsoft: () => ok({ok:false,error:"Microsoft-вход доступен только в установленном приложении."}),
+    use_microsoft_account: () => ok({ok:false,error:"В демо-режиме нет Microsoft-сессии."}),
+    logout_microsoft: () => ok({ok:true,nick:st.nick,profiles:[{nick:st.nick,active:true,type:"Offline",profile_type:"offline"}]}),
     add_profile: n => ok({ok:false,error:"Добавление профилей доступно в приложении."}),
     select_profile: n => ok({ok:false,error:"Переключение профилей доступно в приложении."}),
     remove_profile: n => ok({ok:false,error:"Удаление профилей доступно в приложении."}),
@@ -238,11 +243,28 @@ async function renderProfile() {
   $("#profileNick").textContent=n;
   $("#profileNickInput").value=n;
   const previewNick=$("#catalogPreviewNick"); if(previewNick) previewNick.textContent=n;
-  const r=api.profiles?await api.profiles():{profiles:[{nick:n,active:true,type:"Offline"}]};
-  const profiles=r.profiles||[{nick:n,active:true,type:"Offline"}];
-  $("#accountProfiles").innerHTML=profiles.map(p=>`<button class="account-profile${p.active?" active":""}" data-profile="${escapeHtml(p.nick)}"><span class="mini-avatar">${escapeHtml(p.nick.slice(0,1).toUpperCase())}</span><span><b>${escapeHtml(p.nick)}</b><small>${p.active?"Текущий профиль":p.type||"Offline"}</small></span>${p.active?'<i class="profile-check" data-i="check"></i>':'<small>Выбрать</small>'}</button>`).join("");
+  const r=api.profiles?await api.profiles():{profiles:[{nick:n,active:true,type:"Offline",profile_type:"offline"}]};
+  const profiles=r.profiles||[{nick:n,active:true,type:"Offline",profile_type:"offline"}];
+  $("#accountProfiles").innerHTML=profiles.map(p=>`<button class="account-profile${p.active?" active":""}" data-profile="${escapeHtml(p.nick)}" data-profile-type="${escapeHtml(p.profile_type||"offline")}"><span class="mini-avatar">${escapeHtml(p.nick.slice(0,1).toUpperCase())}</span><span><b>${escapeHtml(p.nick)}</b><small>${p.active?"Текущий профиль":p.type||"Offline"}</small></span>${p.active?'<i class="profile-check" data-i="check"></i>':'<small>Выбрать</small>'}</button>`).join("");
   paintIcons($("#accountProfiles"));
-  $$("#accountProfiles [data-profile]").forEach(b=>b.onclick=async()=>{if(b.dataset.profile===S.nick)return;const x=await api.select_profile(b.dataset.profile);if(!x.ok)return toast("Не удалось переключить",x.error||"",true);S.nick=x.nick;renderAccount();await renderProfile();toast("Аккаунт выбран",x.nick);});
+  $$("#accountProfiles [data-profile]").forEach(b=>b.onclick=async()=>{
+    if(b.classList.contains("active"))return;
+    const x=b.dataset.profileType==="microsoft"?await api.use_microsoft_account():await api.select_profile(b.dataset.profile);
+    if(!x.ok)return toast("Не удалось переключить",x.error||"",true);
+    S.nick=x.nick;renderAccount();await renderProfile();toast("Аккаунт выбран",x.nick);
+  });
+  const auth=api.microsoft_auth_status?await api.microsoft_auth_status():(S.auth||{});
+  const clientField=$("#microsoftClientId");
+  if(clientField&&document.activeElement!==clientField)clientField.value=auth.client_id||"";
+  $("#microsoftAuthTitle").textContent=auth.active?`Microsoft: ${auth.name}`:auth.signed_in?`Microsoft сохранён: ${auth.name}`:"Вход Microsoft";
+  $("#microsoftAuthText").textContent=auth.active?"Используется Microsoft-сессия. При запуске токен обновляется автоматически.":auth.signed_in?"Аккаунт сохранён. Нажми на его карточку выше, чтобы сделать его активным.":"Для серверов с online-mode нужен Microsoft-аккаунт с Minecraft Java Edition. Пароль вводится только на официальной странице Microsoft.";
+  $("#logoutMicrosoftBtn").hidden=!auth.signed_in;
+  $("#loginMicrosoftBtn").textContent=auth.signed_in?"Войти / обновить":"Войти через Microsoft";
+  $("#accountSessionLabel").textContent=auth.active?"Microsoft · Online":"Локальный профиль · Offline";
+  const offlineEdit=auth.active;
+  $("#profileNickInput").disabled=offlineEdit;
+  $("#profileNickSave").disabled=offlineEdit;
+  if(offlineEdit)$("#profileNickInput").title="Для Microsoft-профиля ник задаётся в Minecraft и не редактируется вручную.";
 }
 let modsSource = "modrinth";
 async function renderMods() {
@@ -448,7 +470,10 @@ async function start(a) {
   $("#profileNickInput").onkeydown=e=>{if(e.key==="Enter")$("#profileNickSave").click();};
   $("#addProfileBtn").onclick=async()=>{const n=$("#newProfileNick").value.trim();if(!n)return toast("Введи ник","",true);const r=await api.add_profile(n);if(!r.ok)return toast("Не удалось добавить",r.error||"",true);$("#newProfileNick").value="";await renderProfile();toast("Профиль добавлен",n);};
   $("#newProfileNick").onkeydown=e=>{if(e.key==="Enter")$("#addProfileBtn").click();};
-  $("#accountInfoBtn").onclick=()=>toast("Локальные профили","Это офлайн-аккаунты. Microsoft OAuth не подключён.");
+  $("#accountInfoBtn").onclick=()=>toast("Microsoft OAuth","Нужен Client ID своего приложения Microsoft Entra. Новый OAuth-клиент может требовать отдельного разрешения Minecraft API.");
+  $("#saveMicrosoftClientId").onclick=async()=>{const r=await api.set_microsoft_client_id($("#microsoftClientId").value.trim());if(!r.ok)return toast("Client ID не сохранён",r.error||"",true);await renderProfile();toast("Client ID сохранён","Теперь можно войти через Microsoft.");};
+  $("#loginMicrosoftBtn").onclick=async()=>{toast("Вход Microsoft","Откроется официальный браузер Microsoft. Не вводи пароль в Borsh Launcher.");const r=await api.login_microsoft();if(!r.ok)return toast("Не удалось войти",r.error||"",true);S.nick=r.nick;renderAccount();await renderProfile();toast("Microsoft подключён",`${r.nick}. При следующем запуске Minecraft будет использован online-токен.`);};
+  $("#logoutMicrosoftBtn").onclick=async()=>{const r=await api.logout_microsoft();if(!r.ok)return toast("Не удалось выйти",r.error||"",true);S.nick=r.nick;renderAccount();await renderProfile();toast("Выход выполнен","Теперь выбран локальный offline-профиль.");};
   $("#tagGear").onclick = () => setView("accounts");
   $("#accountBtn").onclick = () => { setView("settings"); $("#nickInput").focus(); $("#nickInput").select(); };
   $("#btnMin").onclick = () => api.minimize(); $("#btnClose").onclick = () => api.close();

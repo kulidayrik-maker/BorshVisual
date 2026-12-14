@@ -32,7 +32,7 @@ public final class Cosmetics {
         try {
             Properties p = new Properties(); p.setProperty("aura", ""+aura); p.setProperty("wings", ""+wings);
             p.setProperty("auraEnabled", ""+auraEnabled); p.setProperty("wingsEnabled", ""+wingsEnabled);
-            try (var out = Files.newOutputStream(FILE)) { p.store(out, "BorshVisual v20 cosmetics"); }
+            try (var out = Files.newOutputStream(FILE)) { p.store(out, "BorshVisual v23 cosmetics"); }
         } catch (Exception ignored) {}
     }
     public static void tick(MinecraftClient mc) {
@@ -54,18 +54,6 @@ public final class Cosmetics {
             if (aura == 1 && pulse%5==0) mc.world.addParticle(ParticleTypes.LARGE_SMOKE,
                 p.getX()+(Math.random()-.5),p.getY()+Math.random()*1.5,p.getZ()+(Math.random()-.5),0,.012,0);
         }
-        // Stylized animated wing silhouette made from particles; intentionally cosmetic and lightweight.
-        if (wingsEnabled && !mc.options.getPerspective().isFirstPerson() && pulse%(Config.ON[34] ? 4 : 2)==0) {
-            double flap = Math.sin(pulse*.22)*.16;
-            for (int side : new int[]{-1,1}) for (int i=0;i<(Config.ON[34] ? 4 : 9);i++) {
-                double spread=.22+i*.105;
-                double x=p.getX()+side*spread;
-                double y=p.getY()+1.02+i*.055+Math.sin(i*.48+pulse*.22)*.13+flap*(i+1)/8.0;
-                double z=p.getZ()-.16-i*.025;
-                int wingColor=wings==2?0x4C405B:(wings==1?0xB388FF:0x75D9FF);
-                mc.world.addParticle(new DustParticleEffect(wingColor,.8f),x,y,z,side*.003,Math.cos(pulse*.22+i*.35)*.008,-.006);
-                if(i%2==0&&!Config.ON[34]) mc.world.addParticle(ParticleTypes.END_ROD,x,y,z,side*.006,.006,-.01);
-            }
-        }
+        // Wings are rendered as animated 3D geometry by WorldVisuals; no particle wing spam here.
     }
 }

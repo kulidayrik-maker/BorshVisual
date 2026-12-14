@@ -49,6 +49,7 @@ public class Borsh implements ClientModInitializer {
         KeyBinding emote = KeyBindingHelper.registerKeyBinding(new KeyBinding("Анимации",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "Borsh Visual"));
         HudRenderCallback.EVENT.register((ctx, tick) -> Hud.render(ctx));
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(WorldVisuals::render);
 
         AttackEntityCallback.EVENT.register((player, world, hand, e, hit) -> {
             if (world.isClient && Config.ON[31]) Hud.hitMarker();
@@ -106,17 +107,16 @@ public class Borsh implements ClientModInitializer {
             if (Config.ON[28] && cur == null)
                 p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(nv, -1, 0, false, false, false));
             else if (!Config.ON[28] && cur != null && cur.isInfinite() && !cur.shouldShowIcon()) p.removeStatusEffect(nv);
-            if (Config.ON[27] && !Config.ON[34]) leaves(mc);
+            if (Config.ON[27] && !Config.ON[34] && p.age % 8 == 0) leaves(mc);
             boolean moved = p.getX() != p.prevX || p.getZ() != p.prevZ;
             if (Config.ON[6] && moved && (!Config.ON[34] || p.age % 3 == 0)) dust(mc, p.getX(), p.getY() + 0.1, p.getZ(), 0.4f + Config.VAL[6] * 1.6f, Config.color(6));
             boolean jumped = wasGround && !p.isOnGround() && p.getVelocity().y > 0;
             boolean landed = wasAirborne && p.isOnGround();
-            if (jumped && Config.ON[7]) jumpParticles(mc, p);
-            if (jumped && Config.ON[39]) particleBurst(mc.world, p.getX(), p.getY()+.08, p.getZ(), net.minecraft.particle.ParticleTypes.END_ROD, Config.ON[34] ? 5 : 14);
-            if (landed && Config.ON[40]) landingBurst(mc, p);
-            if (jumped && Config.ON[55]) ring(mc, p.getY()+.06, .55+Config.VAL[55]*1.3, 48, Config.color(55));
-            if (Config.ON[8] && !mc.options.getPerspective().isFirstPerson()) chinaHat(mc, p);
-            if (Config.ON[41]) orbit(mc,p);
+            // Jump and landing effects are 3D line geometry, not world particles.
+            if (jumped && Config.ON[7]) WorldVisuals.spawnWave(p.getX(), p.getY() + .045, p.getZ(), Config.color(7), 1, 0);
+            if (jumped && Config.ON[39]) WorldVisuals.spawnWave(p.getX(), p.getY() + .055, p.getZ(), Config.color(39), 2, 0);
+            if (landed && Config.ON[40]) WorldVisuals.spawnWave(p.getX(), p.getY() + .045, p.getZ(), Config.color(40), 2, 0);
+            if (jumped && Config.ON[55]) WorldVisuals.spawnWave(p.getX(), p.getY() + .065, p.getZ(), Config.color(55), 1, 120);
             if (Config.ON[42] && moved && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME,0,.025,0);
             if (Config.ON[43] && p.isSprinting() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.CLOUD,0,.01,0);
             if (Config.ON[44] && moved && p.age%7==0) ring(mc,p.getY()+.04,.28,14,Config.color(44));
@@ -128,10 +128,9 @@ public class Borsh implements ClientModInitializer {
             if (Config.ON[53] && p.isGliding() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.FIREWORK,0,0,0);
             if (Config.ON[54] && moved && p.age%2==0) dust(mc,p.getX(),p.getY()+.12,p.getZ(),.7f,Config.COLORS[(p.age/3)%Config.COLORS.length]);
             if (Config.ON[56] && moved && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.GLOW,0,.02,0);
-            if (Config.ON[58] && !mc.options.getPerspective().isFirstPerson()) crownAura(mc,p);
             if (Config.ON[45] && p.isOnGround() && moved && ++footstepClock%5==0) ring(mc,p.getY()+.035,.25,12,Config.color(45));
             wasAirborne = !p.isOnGround();
-            if (Config.ON[13] && !Config.ON[34]) for (int i = 0; i < 1 + (int) (Config.VAL[13] * 11); i++)
+            if (Config.ON[13] && !Config.ON[34] && p.age % 2 == 0) for (int i = 0; i < 1 + (int) (Config.VAL[13] * 7); i++)
                 mc.world.addParticle(net.minecraft.particle.ParticleTypes.SNOWFLAKE,
                     p.getX() + rnd() * 24, p.getY() + 3 + Math.random() * 6, p.getZ() + rnd() * 24,
                     rnd() * 0.03, -0.05, rnd() * 0.03);
@@ -150,43 +149,6 @@ public class Borsh implements ClientModInitializer {
         for(int i=0;i<count;i++){ double a=Math.PI*2*i/count, v=.08+Math.random()*.12;
             world.addParticle(type,x,y,z,Math.cos(a)*v,(Math.random()-.3)*.14,Math.sin(a)*v); }
     }
-    private static void jumpParticles(MinecraftClient mc, net.minecraft.entity.player.PlayerEntity p) {
-        int n=Config.ON[34]?14:36;
-        for(int i=0;i<n;i++){ double a=Math.PI*2*i/n, r=.35+Math.random()*.25;
-            mc.world.addParticle(i%3==0?net.minecraft.particle.ParticleTypes.END_ROD:net.minecraft.particle.ParticleTypes.CRIT,
-                p.getX()+Math.cos(a)*r,p.getY()+.06,p.getZ()+Math.sin(a)*r,-Math.cos(a)*.035,.035,-Math.sin(a)*.035); }
-    }
-    private static void landingBurst(MinecraftClient mc, net.minecraft.entity.player.PlayerEntity p) {
-        int n=Config.ON[34]?12:30;
-        for(int i=0;i<n;i++){ double a=Math.PI*2*i/n, v=.10+Math.random()*.08;
-            mc.world.addParticle(net.minecraft.particle.ParticleTypes.CLOUD,p.getX(),p.getY()+.08,p.getZ(),Math.cos(a)*v,.015,Math.sin(a)*v); }
-        ring(mc,p.getY()+.035,.5,Config.ON[34]?12:28,Config.color(40));
-    }
-    private static void chinaHat(MinecraftClient mc, net.minecraft.entity.player.PlayerEntity p) {
-        int rings=4, per=Config.ON[34]?7:13;
-        for(int layer=0;layer<rings;layer++){
-            double radius=(1.05-layer*.22)*(0.65+Config.VAL[8]*.7);
-            double y=p.getY()+p.getHeight()+.13+layer*.045;
-            for(int j=0;j<per;j++){ double a=(p.age*.035)+Math.PI*2*j/per+(layer%2)*.18;
-                double x=p.getX()+Math.cos(a)*radius, z=p.getZ()+Math.sin(a)*radius;
-                mc.world.addParticle(new DustParticleEffect(Config.color(8),.75f),x,y,z,Math.cos(a)*.004,.012,Math.sin(a)*.004);
-            }
-        }
-        for(int j=0;j<(Config.ON[34]?2:5);j++){ double a=p.age*.06+j*2.4;
-            mc.world.addParticle(net.minecraft.particle.ParticleTypes.END_ROD,p.getX()+Math.cos(a)*.22,p.getY()+p.getHeight()+.2,p.getZ()+Math.sin(a)*.22,0,.012,0); }
-    }
-    private static void crownAura(MinecraftClient mc,net.minecraft.entity.player.PlayerEntity p){
-        int n=Config.ON[34]?8:18; double y=p.getY()+p.getHeight()+.22, r=.38;
-        for(int i=0;i<n;i++){ double a=p.age*.045+Math.PI*2*i/n;
-            mc.world.addParticle(net.minecraft.particle.ParticleTypes.END_ROD,p.getX()+Math.cos(a)*r,y+Math.sin(a*2)*.07,p.getZ()+Math.sin(a)*r,Math.cos(a)*.008,.012,Math.sin(a)*.008);
-        }
-    }
-    private static void orbit(MinecraftClient mc,net.minecraft.entity.player.PlayerEntity p){
-        double a=p.age*.09, r=.78;
-        for(int i=0;i<2;i++){ double q=a+i*Math.PI;
-            mc.world.addParticle(net.minecraft.particle.ParticleTypes.END_ROD,p.getX()+Math.cos(q)*r,p.getY()+.55+Math.sin(q*1.4)*.35,p.getZ()+Math.sin(q)*r,0,.008,0); }
-    }
-
     private static int killIndex(String name) {
         return switch (name.trim().toLowerCase(java.util.Locale.ROOT)) {
             case "lightning" -> 1;
@@ -204,7 +166,7 @@ public class Borsh implements ClientModInitializer {
     }
 
     private static void leaves(MinecraftClient mc) {
-        for (int i = 0; i < 20 + (int) (Config.VAL[27] * 180); i++) {
+        for (int i = 0; i < 3 + (int) (Config.VAL[27] * 9); i++) {
             var pos = mc.player.getBlockPos().add((int) (rnd() * 26), (int) (Math.random() * 12) - 2, (int) (rnd() * 26));
             var state = mc.world.getBlockState(pos);
             if (!(state.getBlock() instanceof net.minecraft.block.LeavesBlock) || !mc.world.getBlockState(pos.down()).isAir()) continue;

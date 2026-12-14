@@ -69,7 +69,7 @@ jobs:
           pyinstaller --onefile --noconsole --name BorshLauncher
           --add-data "launcher/web;web" --add-data "launcher/mod;mod"
           --collect-all webview --collect-all pythonnet --collect-all clr_loader
-          --hidden-import clr launcher/borsh_launcher.py
+          --hidden-import clr --hidden-import minecraft_launcher_lib.microsoft_account launcher/borsh_launcher.py
 
       - name: Upload Windows launcher
         uses: actions/upload-artifact@v4

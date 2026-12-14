@@ -178,7 +178,7 @@
     <section class="accounts-page" id="accountsPage">
       <div class="account-workspace">
         <section class="account-showcase">
-          <div class="account-scene" id="accountPreview"><span class="preview-kicker">ПРЕДПРОСМОТР ПЕРСОНАЖА</span><div class="account-scene-glow"></div><div class="account-nameplate"><span id="profileNick">Player</span><small>Аккаунт без пароля</small></div></div>
+          <div class="account-scene" id="accountPreview"><span class="preview-kicker">ПРЕДПРОСМОТР ПЕРСОНАЖА</span><div class="account-scene-glow"></div><div class="account-nameplate"><span id="profileNick">Player</span><small id="accountSessionLabel">Игровой профиль</small></div></div>
           <div class="account-skin-shelf">
             <div class="skin-shelf-head"><div><h3>Скины</h3><p>Выбери или загрузи внешний вид персонажа.</p></div><button class="btn primary" id="btnSkinFile"><i data-i="upload"></i>Загрузить свой скин</button></div>
             <div class="skin-tools"><label class="searchbox"><i data-i="user"></i><input id="skinNick" maxlength="16" placeholder="Ник Minecraft для загрузки скина" spellcheck="false"></label><button class="btn" id="btnSkinNick">Загрузить по нику</button><button class="btn ghost" id="btnSkinReset">Стандартный скин</button><span id="skinModel" class="skin-model-label">Классика</span></div>
@@ -191,7 +191,15 @@
           <div class="row account-add-row"><input id="newProfileNick" maxlength="16" placeholder="Новый аккаунт"><button class="btn primary" id="addProfileBtn">＋</button></div>
           <div class="account-side-actions"><button class="btn full" id="accountInfoBtn">Информация об аккаунте</button><button class="btn full" id="accountCosmeticsBtn"><i data-i="spark"></i>Изменить косметику</button></div>
           <div class="account-name-edit"><label for="profileNickInput">Игровой ник</label><div class="row"><input id="profileNickInput" maxlength="16" spellcheck="false"><button class="btn primary" id="profileNickSave">Сохранить</button></div></div>
-          <div class="account-warning"><b>Тип аккаунта: Offline</b><span>Microsoft-вход не подключён. Не вводи здесь пароль Microsoft.</span></div>
+          <div class="account-warning account-microsoft-panel">
+            <b id="microsoftAuthTitle">Вход Microsoft</b>
+            <span id="microsoftAuthText">Для серверов с online-mode нужен настоящий Microsoft-аккаунт Minecraft Java Edition. Пароль вводится только на официальной странице Microsoft.</span>
+            <label for="microsoftClientId">Application (client) ID</label>
+            <input id="microsoftClientId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false">
+            <div class="row microsoft-auth-actions"><button class="btn" id="saveMicrosoftClientId">Сохранить ID</button><button class="btn primary" id="loginMicrosoftBtn">Войти через Microsoft</button></div>
+            <button class="btn ghost full" id="logoutMicrosoftBtn" hidden>Выйти из Microsoft</button>
+            <small class="microsoft-auth-foot">Нужен Client ID своего приложения Entra. Redirect URI: http://localhost:8765. Новому приложению может потребоваться разрешение Minecraft API. Никогда не вводи пароль здесь.</small>
+          </div>
         </aside>
       </div>
     </section>

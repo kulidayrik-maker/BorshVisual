@@ -11,6 +11,6 @@ import ua.borsh.Config;
 public class CrosshairMixin {
     @Inject(method = "renderCrosshair", at = @At("HEAD"), cancellable = true)
     private void borsh$cross(DrawContext c, RenderTickCounter t, CallbackInfo ci) {
-        if (Config.ON[11]) ci.cancel();
+        if (Config.ON[11] || Config.ON[64]) ci.cancel();
     }
 }

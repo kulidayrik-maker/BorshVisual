@@ -1,0 +1,264 @@
+package ua.borsh;
+
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.math.Vec3d;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+
+/** Camera-relative 3D line geometry for cosmetic shapes; deliberately contains no particle spawners. */
+public final class WorldVisuals {
+    private static final List<Wave> WAVES = new ArrayList<>();
+    private static final long WAVE_LIFE_MS = 620L;
+    private WorldVisuals() {}
+
+    private static final class Wave {
+        final double x, y, z;
+        final int color, rings;
+        final long created;
+        final int delay;
+        Wave(double x, double y, double z, int color, int rings, int delay) {
+            this.x=x; this.y=y; this.z=z; this.color=color; this.rings=rings;
+            this.delay=delay; this.created=System.currentTimeMillis();
+        }
+    }
+
+    public static synchronized void spawnWave(double x, double y, double z, int color, int rings, int delay) {
+        WAVES.add(new Wave(x,y,z,color,Math.max(1,Math.min(3,rings)),Math.max(0,delay)));
+        while (WAVES.size() > 12) WAVES.remove(0);
+    }
+
+    public static void render(WorldRenderContext context) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player == null || mc.world == null) return;
+        MatrixStack matrices = context.matrixStack();
+        var provider = context.consumers();
+        if (matrices == null || provider == null) return;
+        Vec3d camera = context.camera().getPos();
+        var player = mc.player;
+        boolean thirdPerson = context.camera().isThirdPerson();
+        int segments = Config.ON[34] ? 28 : 56;
+        matrices.push();
+        matrices.translate(-camera.x, -camera.y, -camera.z);
+        MatrixStack.Entry entry = matrices.peek();
+        VertexConsumer lines = provider.getBuffer(RenderLayer.getLines());
+
+        if (thirdPerson && Config.ON[8]) drawChinaHat(lines, entry, player.getX(), player.getY()+player.getHeight()+.12,
+            player.getZ(), player.age, Config.color(8), segments, Config.VAL[8]);
+        if (thirdPerson && Cosmetics.wingsEnabled) drawWings(lines, entry, player.getX(), player.getY(), player.getZ(),
+            player.getYaw(), player.age, Cosmetics.wings, Config.ON[34]);
+        if (thirdPerson && Config.ON[58]) drawHeadHalo(lines, entry, player.getX(), player.getY()+player.getHeight()+.28,
+            player.getZ(), player.age, Config.color(58), segments);
+        if (Config.ON[41]) drawOrbit(lines, entry, player.getX(), player.getY()+.9, player.getZ(), player.age,
+            Config.color(41), segments, .72);
+        if (Config.ON[70]) drawHalo(lines, entry, player.getX(), player.getY(), player.getZ(), player.age,
+            Config.color(70), segments, .55 + Config.VAL[70]*.7);
+        if (Config.ON[71]) drawOrbit(lines, entry, player.getX(), player.getY()+.9, player.getZ(), player.age,
+            Config.color(71), segments, .42 + Config.VAL[71] * .72);
+        drawWaves(lines, entry, segments);
+        if (Config.ON[72] || Config.ON[73]) drawPlayerOverlays(mc, lines, entry, player);
+        if (Config.ON[74]) drawDroppedItems(mc, lines, entry, player);
+        matrices.pop();
+    }
+
+
+    private static void drawPlayerOverlays(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e,
+                                           net.minecraft.entity.player.PlayerEntity self) {
+        double range = 16.0 + Config.VAL[72] * 64.0;
+        double maxSq = range * range;
+        for (var other : mc.world.getPlayers()) {
+            if (other == self || !other.isAlive() || other.isSpectator() || self.squaredDistanceTo(other) > maxSq) continue;
+            int color = Config.color(72);
+            if (Config.ON[72]) {
+                line(out, e, 0, 0, 0, other.getX(), other.getY() + other.getHeight() * .62, other.getZ(),
+                    withAlpha(color, 190));
+            }
+            if (Config.ON[73]) drawWireBox(out, e, other.getBoundingBox(), Config.color(73), 205);
+        }
+    }
+
+    private static void drawDroppedItems(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e,
+                                         net.minecraft.entity.player.PlayerEntity self) {
+        double range = 16.0 + Config.VAL[72] * 64.0;
+        var area = self.getBoundingBox().expand(range);
+        int count = 0;
+        for (ItemEntity item : mc.world.getEntitiesByClass(ItemEntity.class, area, ItemEntity::isAlive)) {
+            if (count++ >= 40) break;
+            double x = item.getX(), y = item.getY() + .12, z = item.getZ();
+            double pulse = .22 + Math.sin(item.age * .12) * .035;
+            int color = Config.color(74);
+            for (int i = 0; i < 4; i++) {
+                double a = Math.PI * .5 * i + item.age * .018;
+                double ax = x + Math.cos(a) * pulse, az = z + Math.sin(a) * pulse;
+                double bx = x + Math.cos(a + Math.PI * .5) * pulse, bz = z + Math.sin(a + Math.PI * .5) * pulse;
+                line(out, e, ax, y, az, bx, y + .24, bz, withAlpha(color, 210));
+            }
+            circle(out, e, x, y, z, pulse, 16, color, 150, item.age * .012);
+        }
+    }
+
+    private static void drawWireBox(VertexConsumer out, MatrixStack.Entry e, net.minecraft.util.math.Box box,
+                                    int color, int alpha) {
+        double x0=box.minX, y0=box.minY, z0=box.minZ, x1=box.maxX, y1=box.maxY, z1=box.maxZ;
+        double[][] p={{x0,y0,z0},{x1,y0,z0},{x1,y0,z1},{x0,y0,z1},
+                      {x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}};
+        int[][] edges={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+        for (int[] edge : edges) {
+            double[] a=p[edge[0]], b=p[edge[1]];
+            line(out,e,a[0],a[1],a[2],b[0],b[1],b[2],withAlpha(color,alpha));
+        }
+    }
+
+    private static void drawChinaHat(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z,
+                                     int age, int color, int segments, float scale) {
+        double radius = (.92 + Math.sin(age*.055)*.025) * (.72 + scale*.62);
+        double height = .46 * (.8 + scale*.4);
+        double rotation = age*.012;
+        // Four concentric circular contours and radial ribs make a real wireframe cone mesh.
+        for (int layer=0; layer<=4; layer++) {
+            double t = layer/4.0, r = radius*t, yy = y + height*(1-t);
+            circle(out,e,x,yy,z,r,segments,rotateColor(color,layer*.045),215-layer*18,rotation);
+        }
+        int spokes = Config.ON[34] ? 14 : 28;
+        for(int i=0;i<spokes;i++) {
+            double a=rotation+Math.PI*2*i/spokes;
+            double bx=x+Math.cos(a)*radius, bz=z+Math.sin(a)*radius;
+            line(out,e,x,y+height,z,bx,y,bz,withAlpha(color,205));
+            double middleX=x+Math.cos(a)*radius*.55, middleZ=z+Math.sin(a)*radius*.55;
+            line(out,e,middleX,y+height*.45,middleZ,bx,y,bz,withAlpha(color,120));
+        }
+        circle(out,e,x,y+.012,z,radius*1.04,segments,withAlpha(0xFFFFFFFF,115),115,rotation);
+    }
+
+    private static void drawWings(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z,
+                                  float yaw, int age, int style, boolean smooth) {
+        double flap=Math.sin(age*.20)*.20;
+        double spread=.78+flap;
+        double yr=Math.toRadians(yaw);
+        double rx=Math.cos(yr), rz=-Math.sin(yr);
+        double bx=-Math.sin(yr), bz=-Math.cos(yr);
+        double rootX=x+bx*.22, rootY=y+1.18, rootZ=z+bz*.22;
+        int color=style==2?0xFF53446F:style==1?0xFFB58BFF:0xFF74DDF5;
+        for(int side:new int[]{-1,1}) {
+            double[][] pts={
+                {0,0,0},{.22,.18,.02},{.48,.35,.035},{.78*spread,.20,.02},
+                {.72*spread,-.08,-.02},{.57*spread,.025,-.04},{.43*spread,-.24,-.02},
+                {.25*spread,-.10,.015},{0,0,0}
+            };
+            for(int i=0;i<pts.length-1;i++) {
+                double[] a=pts[i], b=pts[i+1];
+                line(out,e,rootX+rx*side*a[0],rootY+a[1],rootZ+rz*side*a[0]+bz*a[2],
+                    rootX+rx*side*b[0],rootY+b[1],rootZ+rz*side*b[0]+bz*b[2],withAlpha(color,210));
+            }
+            int ribs=smooth?3:6;
+            for(int i=1;i<=ribs;i++) {
+                double f=i/(double)(ribs+1), wingX=.78*spread*f;
+                double wingY=.20+Math.sin(f*Math.PI)*.11;
+                line(out,e,rootX,rootY,rootZ,rootX+rx*side*wingX,rootY+wingY,rootZ+rz*side*wingX+bz*.02,
+                    withAlpha(color,150));
+            }
+            // A second inner contour gives the silhouette depth instead of a dotted particle outline.
+            line(out,e,rootX+rx*side*.18,rootY+.03,rootZ+bz*.05,
+                rootX+rx*side*.54*spread,rootY-.03,rootZ+rz*side*.54*spread+bz*.03,withAlpha(0xFFFFFFFF,85));
+        }
+    }
+
+    private static void drawHeadHalo(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z,
+                                     int age, int color, int segments) {
+        double pulse=1+Math.sin(age*.08)*.07;
+        circle(out,e,x,y,z,.34*pulse,segments,color,210,age*.012);
+        circle(out,e,x,y+.035,z,.26*pulse,segments,withAlpha(0xFFFFFFFF,145),145,-age*.018);
+    }
+
+    private static void drawHalo(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z,
+                                 int age, int color, int segments, double radius) {
+        double pulse=radius+Math.sin(age*.065)*.035;
+        circle(out,e,x,y+.08,z,pulse,segments,color,190,age*.009);
+        circle(out,e,x,y+1.25,z,pulse*.68,segments,withAlpha(color,125),125,-age*.012);
+        for(int i=0;i<8;i++) {
+            double a=age*.012+Math.PI*2*i/8;
+            double px=x+Math.cos(a)*pulse, pz=z+Math.sin(a)*pulse;
+            line(out,e,px,y+.08,pz,x+Math.cos(a)*pulse*.68,y+1.25,z+Math.sin(a)*pulse*.68,withAlpha(color,90));
+        }
+    }
+
+    private static void drawOrbit(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z,
+                                  int age, int color, int segments, double radius) {
+        int count=Math.max(24,segments);
+        double rotation=age*.016;
+        for(int layer=0;layer<3;layer++) {
+            double tilt=(layer-1)*.52;
+            double layerRadius=radius+layer*.08;
+            double previousX=0,previousY=0,previousZ=0;
+            for(int i=0;i<=count;i++) {
+                double a=rotation+Math.PI*2*i/count;
+                double xx=Math.cos(a)*layerRadius;
+                double zz=Math.sin(a)*layerRadius;
+                double yy=Math.sin(a)*tilt*.62;
+                if(i>0) line(out,e,x+previousX,y+previousY,z+previousZ,x+xx,y+yy,z+zz,withAlpha(color,layer==1?180:115));
+                previousX=xx;previousY=yy;previousZ=zz;
+            }
+        }
+    }
+
+    private static void drawWaves(VertexConsumer out, MatrixStack.Entry e, int segments) {
+        long now=System.currentTimeMillis();
+        synchronized (WorldVisuals.class) {
+            Iterator<Wave> it=WAVES.iterator();
+            while(it.hasNext()) {
+                Wave wave=it.next();
+                long age=now-wave.created-wave.delay;
+                if(age<0) continue;
+                if(age>WAVE_LIFE_MS) { it.remove(); continue; }
+                double t=age/(double)WAVE_LIFE_MS;
+                double radius=.25+t*(1.15+(wave.rings-1)*.25);
+                int alpha=(int)(220*(1-t));
+                for(int r=0;r<wave.rings;r++) {
+                    double offset=r*.13;
+                    circle(out,e,wave.x,wave.y+.003+r*.001,wave.z,radius-offset,segments,
+                        withAlpha(wave.color,Math.max(0,alpha-r*35)),alpha-r*35,age*.002*(r%2==0?1:-1));
+                }
+                if(wave.rings>1 && t<.7) {
+                    int rays=Config.ON[34]?8:16;
+                    for(int i=0;i<rays;i++) {
+                        double a=Math.PI*2*i/rays+age*.001;
+                        line(out,e,wave.x+Math.cos(a)*radius*.78,wave.y+.004,wave.z+Math.sin(a)*radius*.78,
+                            wave.x+Math.cos(a)*radius,wave.y+.004,wave.z+Math.sin(a)*radius,withAlpha(wave.color,alpha/2));
+                    }
+                }
+            }
+        }
+    }
+
+    private static void circle(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z,
+                               double radius, int segments, int color, int alpha, double rotation) {
+        if(radius<=0 || alpha<=0) return;
+        double lastX=x+Math.cos(rotation)*radius, lastZ=z+Math.sin(rotation)*radius;
+        for(int i=1;i<=segments;i++) {
+            double a=rotation+Math.PI*2*i/segments;
+            double nextX=x+Math.cos(a)*radius, nextZ=z+Math.sin(a)*radius;
+            line(out,e,lastX,y,lastZ,nextX,y,nextZ,withAlpha(color,alpha));
+            lastX=nextX;lastZ=nextZ;
+        }
+    }
+
+    private static void line(VertexConsumer out, MatrixStack.Entry e, double x1,double y1,double z1,
+                             double x2,double y2,double z2,int color) {
+        int a=(color>>>24)&255, r=(color>>>16)&255, g=(color>>>8)&255, b=color&255;
+        out.vertex(e,(float)x1,(float)y1,(float)z1).color(r,g,b,a).normal(e,0,1,0);
+        out.vertex(e,(float)x2,(float)y2,(float)z2).color(r,g,b,a).normal(e,0,1,0);
+    }
+
+    private static int withAlpha(int rgb,int alpha) { return (Math.max(0,Math.min(255,alpha))<<24)|(rgb&0xFFFFFF); }
+    private static int rotateColor(int color,double factor) {
+        int r=(int)Math.min(255,((color>>16)&255)*(1+factor));
+        int g=(int)Math.min(255,((color>>8)&255)*(1+factor));
+        int b=(int)Math.min(255,(color&255)*(1+factor));
+        return (r<<16)|(g<<8)|b;
+    }
+}

@@ -52,7 +52,7 @@
 
 ## v22.4 — Pulse reference layout
 
-The launcher pages now use a compact left navigation rail and page layouts based on the provided Pulse Launcher screenshots: grouped build cards, cosmetics catalogue with a large preview column, friends/mods side panels, an assistant history rail, and an account profile sidebar with a large skin preview. Six actual cosmetics use bundled SVG thumbnails. The launcher remains local/offline for profiles and friends; no Microsoft OAuth or network friends service is implied. Launcher version: 1.7.2.
+The launcher pages use a compact left navigation rail and page layouts based on the provided Pulse Launcher screenshots. Six cosmetics use bundled SVG thumbnails. Launcher version: 1.7.2.
 
 
 ## v22.5 — Active nickname synchronization
@@ -61,3 +61,20 @@ The launcher pages now use a compact left navigation rail and page layouts based
 - The launch command explicitly receives the currently selected `--username` and matching `--uuid` from the saved offline profile.
 - Offline UUIDs are formatted as canonical dashed UUID strings.
 - The UI explains that Minecraft fixes the session username at startup: close the game completely and launch it again to apply a changed nickname.
+
+
+## v23.1 — Shared servers and Microsoft account authentication
+
+- Before each game launch, `.minecraft/servers.dat` and `.minecraft/borsh/servers.dat` are synchronized. The newer file wins; if timestamps are equal but contents differ, the default Minecraft directory wins before launch and the Borsh directory wins after game exit. A one-time `servers.dat.pre-borsh-sync.bak` backup is kept before replacing an existing target. This lets the Borsh instance retain its separate mods/config while sharing the Legacy Launcher's default server list.
+- The Accounts page now accepts the **Application (client) ID** of the user's own Microsoft Entra application and offers Microsoft sign-in/sign-out. OAuth uses PKCE and a local loopback redirect `http://localhost:8765`; passwords are entered only on Microsoft's official browser page.
+- The Microsoft refresh token is stored encrypted with Windows DPAPI for the current Windows user. It is refreshed before launch; the short-lived Minecraft access token, account UUID, and username are passed to `minecraft-launcher-lib` for an `msa` launch.
+- The `minecraft-launcher-lib` dependency is restricted to major version 8, whose Microsoft OAuth API is used by this code.
+
+### Microsoft OAuth setup required once
+
+1. Create your own app registration in Microsoft Entra and enable personal Microsoft accounts.
+2. Add the Mobile and desktop application redirect URI `http://localhost:8765`.
+3. Copy the Application (client) ID into Accounts → Microsoft in Borsh Launcher. Do not enter a client secret or Microsoft password into Borsh.
+4. New Entra applications may need Microsoft's separate Minecraft API permission approval. If sign-in returns `AzureAppNotPermitted` / HTTP 403, this approval is required; the launcher cannot bypass it.
+
+Offline profiles remain available, but cannot authenticate to servers that require a licensed Microsoft Java account (`online-mode`).

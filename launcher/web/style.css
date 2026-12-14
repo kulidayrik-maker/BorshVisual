@@ -676,7 +676,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .skin-selection-card>span{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
 .skin-selection-card b{font-size:8px}.skin-selection-card small{font-size:7px;color:#77798a}.skin-selection-card>i{font-style:normal;color:#a99aff;font-size:10px}
 .skin-selection-info{font-size:8px;color:#707283}
-.account-side-panel{display:flex;flex-direction:column;min-height:0;padding:11px;border:1px solid #252630;border-radius:7px;background:#15161d}
+.account-side-panel{display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding:11px;border:1px solid #252630;border-radius:7px;background:#15161d}
 .account-side-heading{margin-bottom:8px}.account-side-heading h3{font-size:11px;margin-bottom:4px}.account-side-heading p{font-size:8px;color:#767888;line-height:1.4}
 .account-profiles{flex:1;min-height:90px;max-height:42vh;overflow:auto;gap:3px;margin:3px 0 8px}
 .account-profile{padding:7px;border:1px solid transparent;border-radius:5px;background:transparent;gap:8px}
@@ -923,3 +923,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   .catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .assistant-message{max-width:100%}
 }
+
+/* Microsoft account controls */
+.account-microsoft-panel{display:grid;gap:6px;margin-top:8px}
+.account-microsoft-panel label{font-size:8px;color:#a6a0ba}
+.account-microsoft-panel input{height:30px;min-width:0;width:100%;padding:0 8px;border:1px solid #39364e;border-radius:6px;background:#171520;color:#f5f2ff;font-size:9px;user-select:text}
+.account-microsoft-panel .microsoft-auth-actions{gap:5px;flex-wrap:wrap}
+.account-microsoft-panel .microsoft-auth-actions .btn{height:30px;padding:0 8px;font-size:8px}
+.account-microsoft-panel #logoutMicrosoftBtn{height:27px;font-size:8px}
+.account-microsoft-panel .microsoft-auth-foot{font-size:7px;line-height:1.45;color:#827b92}
+.account-name-edit input:disabled,.account-name-edit .btn:disabled{opacity:.45;cursor:not-allowed}

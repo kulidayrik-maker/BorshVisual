@@ -72,3 +72,28 @@ BorshVisual v22 — Launcher UX Update
 - Экран аккаунтов получил большую сцену предпросмотра скина, правую колонку профилей и нижнюю панель управления скином.
 - Кнопки вкладок заявок показывают честное состояние: сетевой сервер заявок пока не подключён. Microsoft OAuth, отдельные независимые сборки и CurseForge API не заявляются как реализованные.
 - Версия лаунчера повышена до 1.7.1.
+
+
+## BorshVisual 1.6.0 — Visual Expansion
+
+- Added live compass, armor durability HUD, attack cooldown, FPS and ping graphs, crosshair pro, block info, held-item HUD, sprint/sneak indicators, and target distance.
+- Added 3D line-geometry renderer for China Hat, wings, jump/landing rings, head halo, player halo, and orbit rings.
+- Jump, landing, China Hat, crown aura, and cosmetic wings no longer spawn particle dots; their visible shapes are built from world-space geometry.
+- Existing visual options and saved configuration indices remain unchanged; new options are appended.
+
+
+## BorshVisual 1.7.0 — Visual Expansion II
+
+- Added player tracers, player 3D wire boxes, and animated dropped-item markers.
+- Extended the in-game menu with a dedicated 3D tab and per-feature color/distance settings.
+- Kept the new HUD tools, Smooth Mode optimization, and particle-free geometry for China Hat, wings, and jump/landing rings.
+- Existing saved config keys are retained; new options are appended with default OFF.
+
+
+## v23.1 — Server list and Microsoft login repair
+
+- Borsh Launcher synchronizes `servers.dat` between the default `.minecraft` directory and `.minecraft/borsh` before launch and after the game closes. The newer file is copied atomically; the destination is backed up as `servers.dat.pre-borsh-sync.bak` before replacement.
+- Added Microsoft OAuth with PKCE and a localhost callback. The account page accepts the user's own Microsoft Entra Application (client) ID; passwords are entered only on Microsoft's official sign-in page.
+- Microsoft refresh tokens are protected using Windows DPAPI for the current Windows user and refreshed before each launch. The resulting Minecraft access token, account UUID and username are used for an `msa` launch.
+- Existing offline nick profiles continue to work for offline-mode servers. Servers with `online-mode=true` require a licensed Minecraft Java profile and successful Microsoft authentication.
+- New OAuth app registrations may need Microsoft approval for Minecraft API access; a launcher cannot bypass this requirement.

@@ -2,14 +2,14 @@
 
 Запуск из исходников:  pip install -r requirements.txt  &&  python borsh_launcher.py
 """
-import base64, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback
+import base64, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback, webbrowser, http.server, secrets
 import urllib.error, urllib.request, urllib.parse, uuid
 from pathlib import Path
 
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "1.7.2"
+APP_VERSION = "1.7.3"
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -88,7 +88,9 @@ def find_mod_jar():
 
 class Config(dict):
     DEFAULTS = {"nick": "", "pet": 0, "cosmetic": 0, "kill_effect": "", "ram": 0, "playtime": 0, "skin_model": "auto-detect",
-                "premium_name": "", "premium_uuid": "", "profiles": []}
+                "premium_name": "", "premium_uuid": "", "profiles": [],
+                "auth_mode": "offline", "microsoft_name": "", "microsoft_uuid": "",
+                "microsoft_refresh_token_enc": "", "microsoft_client_id": os.getenv("BORSH_MS_CLIENT_ID", "")}
 
     def __init__(self):
         super().__init__(self.DEFAULTS)
@@ -117,6 +119,9 @@ class Config(dict):
         if str(self["nick"]).casefold() not in [x.casefold() for x in clean]:
             clean.insert(0, str(self["nick"]))
         self["profiles"] = clean
+        if self.get("auth_mode") not in ("offline", "microsoft"):
+            self["auth_mode"] = "offline"
+        self["microsoft_client_id"] = str(self.get("microsoft_client_id") or os.getenv("BORSH_MS_CLIENT_ID", "")).strip()
         self.save()
 
     def save(self):
@@ -151,6 +156,120 @@ class Api:
 
     def _inst(self) -> Path:
         return self._mc() / "borsh"
+
+    def _current_name(self) -> str:
+        if self.cfg.get("auth_mode") == "microsoft" and self.cfg.get("microsoft_name"):
+            return str(self.cfg["microsoft_name"])
+        return str(self.cfg.get("nick", "Player"))
+
+    def _servers_file(self, directory: Path) -> Path:
+        return directory / "servers.dat"
+
+    @staticmethod
+    def _file_hash(path: Path) -> str:
+        h = hashlib.sha256()
+        with path.open("rb") as f:
+            for block in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(block)
+        return h.hexdigest()
+
+    def _copy_servers_file(self, source: Path, target: Path) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists() and self._file_hash(source) == self._file_hash(target):
+            return
+        if target.exists():
+            backup = target.with_name("servers.dat.pre-borsh-sync.bak")
+            if not backup.exists():
+                shutil.copy2(target, backup)
+        tmp = target.with_name(target.name + ".borsh-sync.tmp")
+        shutil.copy2(source, tmp)
+        os.replace(tmp, target)
+
+    def _sync_servers_dat(self, phase="before launch") -> str:
+        """Keep the shared vanilla .minecraft server list and Borsh instance list in sync.
+
+        Newer file wins. Copies are atomic and the overwritten destination gets one backup.
+        This preserves the isolated Borsh game directory while sharing saved servers with
+        the default Minecraft directory used by Legacy Launcher.
+        """
+        mc, inst = self._mc(), self._inst()
+        vanilla, borsh = self._servers_file(mc), self._servers_file(inst)
+        mc.mkdir(parents=True, exist_ok=True)
+        inst.mkdir(parents=True, exist_ok=True)
+        if vanilla.exists() and not borsh.exists():
+            self._copy_servers_file(vanilla, borsh)
+            log("servers.dat synced vanilla -> borsh", phase)
+            return "vanilla-to-borsh"
+        if borsh.exists() and not vanilla.exists():
+            self._copy_servers_file(borsh, vanilla)
+            log("servers.dat synced borsh -> vanilla", phase)
+            return "borsh-to-vanilla"
+        if not vanilla.exists() and not borsh.exists():
+            log("servers.dat not found in either game directory", phase)
+            return "not-found"
+        try:
+            v_ns, b_ns = vanilla.stat().st_mtime_ns, borsh.stat().st_mtime_ns
+            if v_ns > b_ns:
+                self._copy_servers_file(vanilla, borsh)
+                log("servers.dat newer in vanilla directory; copied to Borsh", phase)
+                return "vanilla-to-borsh"
+            if b_ns > v_ns:
+                self._copy_servers_file(borsh, vanilla)
+                log("servers.dat newer in Borsh directory; copied to vanilla", phase)
+                return "borsh-to-vanilla"
+            if self._file_hash(vanilla) == self._file_hash(borsh):
+                return "already-synced"
+            # Filesystems with coarse timestamp precision can give both copies the same
+            # mtime. Before launch, Legacy's default list is authoritative; after exit,
+            # the Borsh game directory is authoritative because that is where it wrote.
+            source, target = (vanilla, borsh) if str(phase).startswith("before") else (borsh, vanilla)
+            self._copy_servers_file(source, target)
+            log("servers.dat had equal timestamps; synced", source.parent, "->", target.parent, phase)
+            return "vanilla-to-borsh" if source == vanilla else "borsh-to-vanilla"
+        except OSError as e:
+            log("servers.dat sync failed", phase, e)
+            return "error"
+
+    @staticmethod
+    def _dpapi_transform(data: bytes, decrypt=False) -> bytes:
+        """Protect refresh tokens with Windows DPAPI, bound to the current Windows user."""
+        if os.name != "nt":
+            raise RuntimeError("Microsoft-токены защищаются Windows DPAPI; запусти лаунчер в Windows.")
+        import ctypes
+        from ctypes import wintypes
+        class DATA_BLOB(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
+        crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        raw = ctypes.create_string_buffer(data)
+        in_blob = DATA_BLOB(len(data), ctypes.cast(raw, ctypes.POINTER(ctypes.c_ubyte)))
+        out_blob = DATA_BLOB()
+        entropy_raw = ctypes.create_string_buffer(b"BorshLauncher-Microsoft-Refresh-v1")
+        entropy = DATA_BLOB(len(b"BorshLauncher-Microsoft-Refresh-v1"), ctypes.cast(entropy_raw, ctypes.POINTER(ctypes.c_ubyte)))
+        if decrypt:
+            ok = crypt32.CryptUnprotectData(ctypes.byref(in_blob), None, ctypes.byref(entropy), None, None, 1, ctypes.byref(out_blob))
+        else:
+            ok = crypt32.CryptProtectData(ctypes.byref(in_blob), "Borsh Launcher Microsoft refresh token", ctypes.byref(entropy), None, None, 1, ctypes.byref(out_blob))
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return ctypes.string_at(out_blob.pbData, out_blob.cbData)
+        finally:
+            kernel32.LocalFree(out_blob.pbData)
+
+    def _store_refresh_token(self, token: str) -> str:
+        protected = self._dpapi_transform(token.encode("utf-8"), decrypt=False)
+        return base64.b64encode(protected).decode("ascii")
+
+    def _read_refresh_token(self) -> str:
+        value = str(self.cfg.get("microsoft_refresh_token_enc", ""))
+        if not value:
+            raise RuntimeError("Сессия Microsoft не сохранена. Войди в аккаунт заново.")
+        raw = base64.b64decode(value, validate=True)
+        return self._dpapi_transform(raw, decrypt=True).decode("utf-8")
+
+    def _microsoft_client_id(self) -> str:
+        return str(self.cfg.get("microsoft_client_id") or os.getenv("BORSH_MS_CLIENT_ID", "")).strip()
 
     def _fabric_id(self) -> str:
         return f"fabric-loader-{LOADER}-{MC}"
@@ -233,11 +352,11 @@ class Api:
         c, mc, jar = self.cfg, self._mc(), find_mod_jar()
         m = re.search(r"(\d+\.\d+\.\d+)", jar.name) if jar else None
         st = self.status()
-        return {"version": APP_VERSION, "nick": c["nick"], "pet": c["pet"], "cosmetic": c.get("cosmetic", 0), "kill_effect": c.get("kill_effect", ""), "ram": c["ram"], "playtime": c["playtime"],
+        return {"version": APP_VERSION, "nick": self._current_name(), "pet": c["pet"], "cosmetic": c.get("cosmetic", 0), "kill_effect": c.get("kill_effect", ""), "ram": c["ram"], "playtime": c["playtime"],
                 "skin": data_url(self._skin_bytes()), "model": c["skin_model"],
                 "mc_dir": str(mc), "inst_dir": str(self._inst()), "mc_found": mc.exists(),
                 "mc_version": MC, "fabric_version": LOADER, "fabric_api": FABRIC_API,
-                "mod_version": m.group(1) if m else APP_VERSION, **st}
+                "auth": self.microsoft_auth_status(), "mod_version": m.group(1) if m else APP_VERSION, **st}
 
     # ── настройки ──
     def set_nick(self, nick):
@@ -248,6 +367,7 @@ class Api:
             # Custom/offline nickname is a different identity; don't reuse an old premium UUID.
             self.cfg["premium_uuid"] = self.cfg["premium_name"] = ""
         self.cfg["nick"] = nick
+        self.cfg["auth_mode"] = "offline"
         profiles = list(self.cfg.get("profiles", []))
         existing = next((n for n in profiles if str(n).casefold() == nick.casefold()), None)
         if existing is None:
@@ -261,8 +381,123 @@ class Api:
         return {"ok": True, "nick": nick, "restart_required": True}
 
     def profiles(self):
-        return {"ok": True, "profiles": [{"nick": n, "active": n.casefold() == self.cfg["nick"].casefold(),
-                                          "type": "Offline"} for n in self.cfg["profiles"]]}
+        microsoft_name = str(self.cfg.get("microsoft_name", ""))
+        active_microsoft = self.cfg.get("auth_mode") == "microsoft" and bool(microsoft_name)
+        rows = [{"nick": n, "active": (not active_microsoft and n.casefold() == self.cfg["nick"].casefold()),
+                 "type": "Offline", "profile_type": "offline"} for n in self.cfg["profiles"]]
+        if microsoft_name:
+            rows.insert(0, {"nick": microsoft_name, "active": active_microsoft, "type": "Microsoft",
+                            "profile_type": "microsoft"})
+        return {"ok": True, "profiles": rows}
+
+    def set_microsoft_client_id(self, client_id):
+        client_id = str(client_id or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", client_id):
+            return {"ok": False, "error": "Нужен Application (client) ID в формате UUID из Microsoft Entra."}
+        self.cfg["microsoft_client_id"] = client_id
+        if not self.cfg.save():
+            return {"ok": False, "error": "Не удалось сохранить Client ID."}
+        return {"ok": True, "client_id": client_id, "auth": self.microsoft_auth_status()}
+
+    def microsoft_auth_status(self):
+        signed = bool(self.cfg.get("microsoft_refresh_token_enc") and self.cfg.get("microsoft_name") and self.cfg.get("microsoft_uuid"))
+        return {"configured": bool(self._microsoft_client_id()), "signed_in": signed,
+                "active": self.cfg.get("auth_mode") == "microsoft" and signed,
+                "name": str(self.cfg.get("microsoft_name", "")),
+                "client_id": self._microsoft_client_id(),
+                "type": "Microsoft" if self.cfg.get("auth_mode") == "microsoft" and signed else "Offline"}
+
+    def login_microsoft(self):
+        client_id = self._microsoft_client_id()
+        if not client_id:
+            return {"ok": False, "error": "Сначала укажи Application (client) ID своего Microsoft OAuth-приложения. Пароль Microsoft в лаунчер вводить нельзя."}
+        try:
+            from minecraft_launcher_lib import microsoft_account
+            redirect_uri = "http://localhost:8765"
+            login_url, state, verifier = microsoft_account.get_secure_login_data(client_id, redirect_uri)
+            class CallbackHandler(http.server.BaseHTTPRequestHandler):
+                def do_GET(handler_self):
+                    if handler_self.client_address[0] not in ("127.0.0.1", "::1"):
+                        handler_self.send_error(403); return
+                    self.server_callback_url = redirect_uri + handler_self.path
+                    body = ("<!doctype html><meta charset='utf-8'><title>Borsh Launcher</title>"
+                            "<body style='background:#111;color:#eee;font:16px sans-serif;padding:40px'>"
+                            "<h2>Microsoft-вход получен</h2><p>Можно закрыть это окно и вернуться в Borsh Launcher.</p></body>").encode("utf-8")
+                    handler_self.send_response(200); handler_self.send_header("Content-Type", "text/html; charset=utf-8")
+                    handler_self.send_header("Content-Length", str(len(body))); handler_self.send_header("Cache-Control", "no-store")
+                    handler_self.end_headers(); handler_self.wfile.write(body)
+                def log_message(handler_self, fmt, *args):
+                    return
+            try:
+                server = http.server.HTTPServer(("localhost", 8765), CallbackHandler)
+            except OSError as e:
+                return {"ok": False, "error": f"Не удалось открыть локальный порт входа 8765: {e}. Закрой другой экземпляр лаунчера и повтори."}
+            server.timeout = 0.5
+            self.server_callback_url = None
+            try:
+                webbrowser.open(login_url)
+                deadline = time.time() + 240
+                while time.time() < deadline and self.server_callback_url is None:
+                    server.handle_request()
+            finally:
+                server.server_close()
+            if not self.server_callback_url:
+                return {"ok": False, "error": "Время ожидания входа истекло. Попробуй ещё раз."}
+            code = microsoft_account.parse_auth_code_url(self.server_callback_url, state)
+            # minecraft-launcher-lib 8.x API (PKCE verifier included).
+            result = microsoft_account.complete_login(client_id, redirect_uri, code, verifier)
+            name, player_id, refresh = str(result.get("name", "")), str(result.get("id", "")), str(result.get("refresh_token", ""))
+            if not NICK_RE.fullmatch(name) or not player_id or not refresh or not result.get("access_token"):
+                raise RuntimeError("Microsoft не вернул полноценный профиль Minecraft. Проверь, что у аккаунта есть Minecraft Java Edition.")
+            self.cfg["microsoft_name"] = name
+            self.cfg["microsoft_uuid"] = player_id
+            self.cfg["microsoft_refresh_token_enc"] = self._store_refresh_token(refresh)
+            self.cfg["auth_mode"] = "microsoft"
+            if not self.cfg.save():
+                raise RuntimeError("Не удалось безопасно сохранить Microsoft-сессию.")
+            log("Microsoft account authenticated", name, player_id)
+            return {"ok": True, "nick": name, "auth": self.microsoft_auth_status(), **self.profiles()}
+        except Exception as e:
+            msg = str(e)
+            log("Microsoft login failed", type(e).__name__, msg)
+            if "AzureAppNotPermitted" in type(e).__name__ or "403" in msg:
+                msg = "Microsoft не разрешил этому OAuth-приложению доступ к Minecraft API. Для новых приложений требуется одобрение Microsoft."
+            return {"ok": False, "error": msg or type(e).__name__}
+
+    def use_microsoft_account(self):
+        if not self.microsoft_auth_status()["signed_in"]:
+            return {"ok": False, "error": "Сначала войди в Microsoft-аккаунт."}
+        self.cfg["auth_mode"] = "microsoft"
+        self.cfg.save()
+        return {"ok": True, "nick": self._current_name(), **self.profiles()}
+
+    def logout_microsoft(self):
+        self.cfg["auth_mode"] = "offline"
+        self.cfg["microsoft_name"] = ""
+        self.cfg["microsoft_uuid"] = ""
+        self.cfg["microsoft_refresh_token_enc"] = ""
+        if not self.cfg.save():
+            return {"ok": False, "error": "Не удалось сохранить выход из аккаунта."}
+        return {"ok": True, "nick": self.cfg["nick"], **self.profiles()}
+
+    def _refresh_microsoft_session(self):
+        from minecraft_launcher_lib import microsoft_account
+        if not self.microsoft_auth_status()["signed_in"]:
+            raise RuntimeError("Microsoft-аккаунт не подключён. Открой вкладку Аккаунты и войди заново.")
+        client_id = self._microsoft_client_id()
+        if not client_id:
+            raise RuntimeError("Microsoft Client ID не настроен.")
+        refresh = self._read_refresh_token()
+        # minecraft-launcher-lib 8.x exposes the compact two-argument refresh API.
+        result = microsoft_account.complete_refresh(client_id, refresh)
+        new_refresh = result.get("refresh_token") or refresh
+        name, player_id = str(result.get("name", "")), str(result.get("id", ""))
+        if not name or not player_id or not result.get("access_token"):
+            raise RuntimeError("Microsoft вернул неполную игровую сессию. Войди заново.")
+        self.cfg["microsoft_name"], self.cfg["microsoft_uuid"] = name, player_id
+        self.cfg["microsoft_refresh_token_enc"] = self._store_refresh_token(new_refresh)
+        self.cfg.save()
+        return {"name": name, "uuid": player_id, "token": str(result["access_token"])}
 
     def add_profile(self, nick):
         nick = str(nick).strip()
@@ -280,6 +515,7 @@ class Api:
         if not found:
             return {"ok": False, "error": "Профиль не найден"}
         self.cfg["nick"] = found
+        self.cfg["auth_mode"] = "offline"
         self.cfg["premium_name"] = self.cfg["premium_uuid"] = ""
         if not self.cfg.save():
             return {"ok": False, "error": "Не удалось сохранить выбранный профиль"}
@@ -492,6 +728,7 @@ class Api:
             mc, inst, jar = self._mc(), self._inst(), find_mod_jar()
             mc.mkdir(parents=True, exist_ok=True); inst.mkdir(parents=True, exist_ok=True)
             (inst / "mods").mkdir(exist_ok=True); (inst / "config").mkdir(exist_ok=True); (inst / "logs").mkdir(exist_ok=True)
+            self._sync_servers_dat("before launch")
             text = ["Minecraft"]
             self._emit(state="progress", text="Ищу Minecraft", pct=2)
 
@@ -540,11 +777,19 @@ class Api:
             nick = str(self.cfg.get("nick", "")).strip()
             if not NICK_RE.fullmatch(nick):
                 raise ValueError("Сначала задай игровой ник (3–16 символов: A–Z, 0–9, _).")
-            premium_name = str(self.cfg.get("premium_name", ""))
-            premium_uuid = str(self.cfg.get("premium_uuid", ""))
-            pu = premium_uuid if premium_name.casefold() == nick.casefold() and premium_uuid else ""
-            player_uuid = pu or offline_uuid(nick)
-            options = {"username": nick, "uuid": player_uuid, "token": "0",
+            session = None
+            if self.cfg.get("auth_mode") == "microsoft":
+                try:
+                    session = self._refresh_microsoft_session()
+                except Exception as e:
+                    raise RuntimeError("Не удалось обновить Microsoft-сессию. Открой Аккаунты → Войти через Microsoft. " + str(e)) from e
+                nick = session["name"]
+                player_uuid = session["uuid"]
+                access_token = session["token"]
+            else:
+                player_uuid = offline_uuid(nick)
+                access_token = "0"
+            options = {"username": nick, "uuid": player_uuid, "token": access_token,
                        "executablePath": java, "gameDirectory": str(inst),
                        "jvmArguments": [f"-Xmx{self.cfg['ram']}G", "-Xms1G"],
                        "launcherName": "BorshLauncher", "launcherVersion": APP_VERSION}
@@ -561,7 +806,7 @@ class Api:
                     cmd.extend([flag, str(value)])
             force_arg("--username", nick)
             force_arg("--uuid", player_uuid)
-            log("launching Minecraft profile", nick, "uuid", player_uuid, "mode", "premium" if pu else "offline")
+            log("launching Minecraft profile", nick, "uuid", player_uuid, "mode", "microsoft" if session else "offline")
             self._emit(state="progress", text=f"Запускаю: {nick}", pct=98)
 
             logf = open(inst / "logs" / "borsh-launcher.log", "wb")
@@ -579,6 +824,10 @@ class Api:
         code = proc.wait()
         logf.close()
         dur = int(time.time() - t0)
+        try:
+            self._sync_servers_dat("after game closed")
+        except Exception as e:
+            log("post-game server sync failed", e)
         self.cfg["playtime"] += dur; self.cfg.save()
         self._busy = False
         if code != 0 and dur < 40:
