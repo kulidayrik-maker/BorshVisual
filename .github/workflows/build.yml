@@ -85,7 +85,7 @@ jobs:
           Copy-Item dist/BorshLauncher.exe release/BorshLauncher.exe
           Copy-Item launcher/mod/*.jar release/mod/
           @'
-          BorshVisual v24.1 Red & White Windows bundle
+          BorshVisual v24.1.2 Red & White Windows bundle
           Use this BorshLauncher.exe only with the mod JAR from this same package.
           The launcher embeds the matching mod JAR and installs it into .minecraft/borsh/mods on launch.
           Do not combine the EXE and mod JAR from different GitHub Actions runs.

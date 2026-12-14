@@ -129,7 +129,16 @@ public final class WorldVisuals {
             int color=palette[Math.floorMod(stamp.style(),palette.length)];
             double fade=Math.max(.2,1.0-(now-stamp.stamp())/(15.0*60_000.0));
             int alpha=(int)(220*fade);
-            java.util.function.BiFunction<Double,Double,double[]> pt=(u,v)->new double[]{cx+ux*u+vx*v,cy+uy*u+vy*v,cz+uz*u+vz*v};
+            // Freeze the surface origin and basis before capturing them in the lambda.
+            // The basis vectors are adjusted above for the block face, so local copies
+            // are required to satisfy Java's effectively-final lambda rule.
+            final double fx = cx, fy = cy, fz = cz;
+            final double fux = ux, fuy = uy, fuz = uz;
+            final double fvx = vx, fvy = vy, fvz = vz;
+            java.util.function.BiFunction<Double,Double,double[]> pt = (u, v) ->
+                    new double[]{fx + fux * u + fvx * v,
+                                 fy + fuy * u + fvy * v,
+                                 fz + fuz * u + fvz * v};
             if (stamp.style()==0) {
                 double[] prev=null;
                 for(int i=0;i<=10;i++){double ang=Math.PI*2*i/10.0, rad=i%2==0?.22:.09;double[] q=pt.apply(Math.cos(ang)*rad,Math.sin(ang)*rad);if(prev!=null)line(out,e,prev[0],prev[1],prev[2],q[0],q[1],q[2],withAlpha(color,alpha));prev=q;}
