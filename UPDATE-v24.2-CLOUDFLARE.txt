@@ -1,0 +1,16 @@
+BORSH VISUAL v24.2 — CLOUDFLARE WORKER PACKAGE
+
+This update adds a separate Cloudflare Workers + D1 account API under cloudflare-worker/.
+It preserves the existing Python auth_server for Render and the Minecraft/launcher project.
+
+IMPORTANT:
+- Do not deploy the repository root as a Cloudflare Worker.
+- In Workers Builds, set Root directory to: cloudflare-worker
+- Create D1 database `borshvisual-accounts` first.
+- Replace PASTE_D1_DATABASE_ID_HERE in cloudflare-worker/wrangler.toml with its real ID before deploying.
+- Set Worker secret BORSH_ADMIN_KEY in Cloudflare Settings > Variables and Secrets.
+- Follow CLOUDFLARE-WORKER-SETUP-RU.md for exact dashboard fields.
+
+The Worker implements the same API routes used by the Borsh launcher: health, register, login, me, game-token, logout, password, friends, profile, presence and admin license issuing.
+
+Syntax/config checks passed for the added Worker JS, package.json and wrangler.toml. The Worker has not yet been deployed to a real Cloudflare account. Test /health, login, registration, friends and FunPay code issuing before using it for sales.
