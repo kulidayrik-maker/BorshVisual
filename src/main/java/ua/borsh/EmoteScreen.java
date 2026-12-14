@@ -45,7 +45,7 @@ public class EmoteScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if (Borsh.menu.matchesKey(key, scan)) { client.setScreen(null); return true; }
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { client.setScreen(null); return true; }
         return super.keyPressed(key, scan, mods);
     }
 

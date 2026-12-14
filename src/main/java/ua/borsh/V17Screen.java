@@ -123,7 +123,7 @@ public class V17Screen extends Screen {
         Config.save(); return true;
     }
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (key == GLFW.GLFW_KEY_ESCAPE || Borsh.menu.matchesKey(key, scan)) { close(); return true; }
+        if (key == GLFW.GLFW_KEY_ESCAPE) { close(); return true; }
         return super.keyPressed(key, scan, mods);
     }
     @Override public void close() { client.setScreen(new MenuScreen()); }

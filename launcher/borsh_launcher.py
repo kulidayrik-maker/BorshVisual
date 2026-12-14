@@ -9,7 +9,7 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "1.7.3"
+APP_VERSION = "1.7.5"
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -184,6 +184,110 @@ class Api:
         tmp = target.with_name(target.name + ".borsh-sync.tmp")
         shutil.copy2(source, tmp)
         os.replace(tmp, target)
+
+    def _saves_dir(self, directory: Path) -> Path:
+        return directory / "saves"
+
+    @staticmethod
+    def _world_latest_mtime(world: Path) -> int:
+        latest = 0
+        for base, dirs, files in os.walk(world):
+            dirs[:] = [d for d in dirs if d != ".borsh-backups"]
+            for name in files:
+                if name == "session.lock" or name.endswith(".tmp"):
+                    continue
+                try:
+                    latest = max(latest, (Path(base) / name).stat().st_mtime_ns)
+                except OSError:
+                    pass
+        return latest
+
+    @staticmethod
+    def _world_fingerprint(world: Path) -> str:
+        h = hashlib.sha256()
+        for base, dirs, files in os.walk(world):
+            dirs.sort(); files.sort()
+            for name in files:
+                if name == "session.lock" or name.endswith(".tmp"):
+                    continue
+                path = Path(base) / name
+                try:
+                    st = path.stat()
+                    h.update(str(path.relative_to(world)).replace("\\", "/").encode("utf-8"))
+                    h.update(f"{st.st_size}:{st.st_mtime_ns}".encode("ascii"))
+                except OSError:
+                    continue
+        return h.hexdigest()
+
+    @staticmethod
+    def _world_copy_ignore(directory, names):
+        return {name for name in names if name == "session.lock" or name.endswith(".tmp")}
+
+    def _copy_world(self, source: Path, target: Path) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.parent / ("." + target.name + ".borsh-sync-" + uuid.uuid4().hex)
+        backup_root = target.parent / ".borsh-backups"
+        backup = None
+        try:
+            shutil.copytree(source, temp, ignore=self._world_copy_ignore, copy_function=shutil.copy2)
+            if target.exists():
+                backup_root.mkdir(parents=True, exist_ok=True)
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                backup = backup_root / (target.name + "-" + stamp + "-" + uuid.uuid4().hex[:6])
+                os.replace(target, backup)
+            os.replace(temp, target)
+        except Exception:
+            if temp.exists():
+                shutil.rmtree(temp, ignore_errors=True)
+            if backup is not None and backup.exists() and not target.exists():
+                os.replace(backup, target)
+            raise
+
+    def _sync_saves(self, phase="before launch") -> dict:
+        """Keep every singleplayer save available to both launchers without deleting worlds.
+
+        Newer world data wins. Conflicts are backed up under saves/.borsh-backups before
+        replacing anything. On equal timestamps, Legacy wins before launch and Borsh wins
+        after the Borsh game exits.
+        """
+        vanilla = self._saves_dir(self._mc())
+        borsh = self._saves_dir(self._inst())
+        vanilla.mkdir(parents=True, exist_ok=True)
+        borsh.mkdir(parents=True, exist_ok=True)
+        names = set()
+        for folder in (vanilla, borsh):
+            try:
+                names.update(p.name for p in folder.iterdir() if p.is_dir() and (p / "level.dat").is_file())
+            except OSError as e:
+                log("world scan failed", folder, e)
+        copied = 0
+        conflicts = 0
+        for name in sorted(names, key=str.casefold):
+            v, b = vanilla / name, borsh / name
+            try:
+                if v.exists() and not b.exists():
+                    self._copy_world(v, b); copied += 1; continue
+                if b.exists() and not v.exists():
+                    self._copy_world(b, v); copied += 1; continue
+                if not v.exists() or not b.exists():
+                    continue
+                vt, bt = self._world_latest_mtime(v), self._world_latest_mtime(b)
+                if vt == bt and self._world_fingerprint(v) == self._world_fingerprint(b):
+                    continue
+                if vt > bt:
+                    source, target = v, b
+                elif bt > vt:
+                    source, target = b, v
+                else:
+                    source, target = (v, b) if str(phase).startswith("before") else (b, v)
+                self._copy_world(source, target)
+                copied += 1; conflicts += 1
+                log("world save synced", name, source.parent, "->", target.parent, phase)
+            except Exception as e:
+                log("world save sync failed", name, phase, repr(e))
+        result = {"copied": copied, "conflicts": conflicts, "worlds": len(names)}
+        log("world saves sync", phase, result)
+        return result
 
     def _sync_servers_dat(self, phase="before launch") -> str:
         """Keep the shared vanilla .minecraft server list and Borsh instance list in sync.
@@ -729,6 +833,7 @@ class Api:
             mc.mkdir(parents=True, exist_ok=True); inst.mkdir(parents=True, exist_ok=True)
             (inst / "mods").mkdir(exist_ok=True); (inst / "config").mkdir(exist_ok=True); (inst / "logs").mkdir(exist_ok=True)
             self._sync_servers_dat("before launch")
+            self._sync_saves("before launch")
             text = ["Minecraft"]
             self._emit(state="progress", text="Ищу Minecraft", pct=2)
 
@@ -826,6 +931,7 @@ class Api:
         dur = int(time.time() - t0)
         try:
             self._sync_servers_dat("after game closed")
+            self._sync_saves("after game closed")
         except Exception as e:
             log("post-game server sync failed", e)
         self.cfg["playtime"] += dur; self.cfg.save()

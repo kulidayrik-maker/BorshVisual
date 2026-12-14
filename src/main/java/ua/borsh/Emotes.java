@@ -5,6 +5,9 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import net.fabricmc.loader.api.FabricLoader;
+import java.nio.file.*;
+import java.io.*;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
@@ -15,11 +18,22 @@ import java.util.*;
  * Чужие питомцы, косметика и анимации видны только друзьям (см. {@link Friends}), у которых тоже стоит Borsh Visual.
  */
 public class Emotes {
-    // Адрес Firebase Realtime Database, например "https://имя-default-rtdb.firebaseio.com"
-    private static final String URL = "";
+    // Общий relay нужен обоим игрокам: сервер Minecraft сам по себе не пересылает клиентские косметики.
+    // URL и Firebase Web API key задаются в окне «Друзья» и хранятся в config/borshvisual-sync.properties.
+    private static final Path SYNC_FILE = FabricLoader.getInstance().getConfigDir().resolve("borshvisual-sync.properties");
+    private static volatile String URL = "", API_KEY = "";
+    private static volatile String idToken = "", refreshToken = "", syncStatus = "Синхронизация не настроена";
+    private static volatile long tokenExpiresAt;
+    private static boolean authBusy;
     public static final String[] NAMES = {"Махать", "Шаффл", "Диско", "Ура!", "Робот", "Флосс"};
     private static final long ALIVE_MS = 35_000, BEAT_MS = 10_000, POLL_MS = 1_000, MAX_MS = 20_000, FADE_MS = 250;
-    private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
+    public record RemoteStyle(int aura, int wings, boolean auraEnabled, boolean wingsEnabled,
+                              boolean hat, boolean headHalo, boolean halo, boolean orbit) {}
+    private static final Map<UUID, RemoteStyle> styles = new HashMap<>();
+    private static int lastAnimType = -1;
+    private static long lastAnimStamp = System.currentTimeMillis();
+    static { loadSyncConfig(); }
 
     /** Одна играющая анимация. */
     public static final class Anim {
@@ -50,12 +64,106 @@ public class Emotes {
     private static boolean first = true, busy;
     private static long nextBeat, nextPoll;
 
-    public static boolean configured() { return !URL.isEmpty(); }
+    private static synchronized void loadSyncConfig() {
+        try {
+            if (!Files.exists(SYNC_FILE)) return;
+            Properties p = new Properties();
+            try (Reader r = Files.newBufferedReader(SYNC_FILE)) { p.load(r); }
+            URL = normalizeUrl(p.getProperty("firebaseUrl", ""));
+            API_KEY = p.getProperty("firebaseApiKey", "").trim();
+            syncStatus = configured() ? "Ожидание авторизации Firebase" : "Синхронизация не настроена";
+        } catch (Exception e) { syncStatus = "Не удалось прочитать настройки синхронизации"; }
+    }
+
+    private static String normalizeUrl(String value) {
+        String v = value == null ? "" : value.trim();
+        while (v.endsWith("/")) v = v.substring(0, v.length() - 1);
+        return v;
+    }
+
+    private static boolean validFirebaseUrl(String value) {
+        try {
+            URI u = URI.create(normalizeUrl(value));
+            String host = u.getHost();
+            return "https".equalsIgnoreCase(u.getScheme()) && host != null &&
+                (host.endsWith(".firebaseio.com") || host.endsWith(".firebasedatabase.app")) &&
+                u.getUserInfo() == null && u.getQuery() == null && u.getFragment() == null;
+        } catch (Exception e) { return false; }
+    }
+
+    public static boolean configureSync(String url, String apiKey) {
+        String cleanUrl = normalizeUrl(url), cleanKey = apiKey == null ? "" : apiKey.trim();
+        if (!validFirebaseUrl(cleanUrl)) { syncStatus = "Нужен HTTPS URL Firebase Realtime Database"; return false; }
+        if (!cleanKey.matches("[A-Za-z0-9_-]{20,200}")) { syncStatus = "Нужен корректный Firebase Web API key"; return false; }
+        try {
+            Files.createDirectories(SYNC_FILE.getParent());
+            Properties p = new Properties(); p.setProperty("firebaseUrl", cleanUrl); p.setProperty("firebaseApiKey", cleanKey);
+            Path tmp = SYNC_FILE.resolveSibling(SYNC_FILE.getFileName() + ".tmp");
+            try (Writer w = Files.newBufferedWriter(tmp)) { p.store(w, "BorshVisual friend sync; API key is a public app identifier"); }
+            Files.move(tmp, SYNC_FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            URL = cleanUrl; API_KEY = cleanKey; idToken = ""; refreshToken = ""; tokenExpiresAt = 0;
+            authBusy = false; syncStatus = "Подключение к Firebase…"; forget();
+            return true;
+        } catch (Exception e) { syncStatus = "Не удалось сохранить настройки синхронизации"; return false; }
+    }
+
+    public static String syncUrl() { return URL; }
+    public static String syncApiKey() { return API_KEY; }
+    public static String syncStatus() { return syncStatus; }
+    public static boolean configured() { return !URL.isEmpty() && !API_KEY.isEmpty(); }
 
     private static String base(MinecraftClient mc) {
         var server = mc.getCurrentServerEntry();
-        if (URL.isEmpty() || server == null) return null;
-        return URL + "/emotes/" + Integer.toHexString(server.address.toLowerCase().hashCode());
+        if (!configured() || server == null) return null;
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(server.address.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return URL + "/emotes/" + java.util.HexFormat.of().formatHex(digest, 0, 12);
+        } catch (Exception e) { return null; }
+    }
+
+    private static synchronized void ensureAuth() {
+        if (!configured() || authBusy || !idToken.isEmpty() && System.currentTimeMillis() < tokenExpiresAt - 60_000) return;
+        authBusy = true;
+        boolean refresh = !refreshToken.isEmpty();
+        String endpoint = refresh
+            ? "https://securetoken.googleapis.com/v1/token?key=" + java.net.URLEncoder.encode(API_KEY, java.nio.charset.StandardCharsets.UTF_8)
+            : "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + java.net.URLEncoder.encode(API_KEY, java.nio.charset.StandardCharsets.UTF_8);
+        String body = refresh
+            ? "grant_type=refresh_token&refresh_token=" + java.net.URLEncoder.encode(refreshToken, java.nio.charset.StandardCharsets.UTF_8)
+            : "{\"returnSecureToken\":true}";
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(endpoint)).timeout(Duration.ofSeconds(12))
+            .header("Content-Type", refresh ? "application/x-www-form-urlencoded" : "application/json");
+        HttpRequest req = b.POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> {
+            synchronized (Emotes.class) {
+                authBusy = false;
+                if (err != null || res == null || res.statusCode() < 200 || res.statusCode() >= 300) {
+                    syncStatus = "Firebase auth error";
+                    if (refresh) { refreshToken = ""; idToken = ""; tokenExpiresAt = 0; }
+                    return;
+                }
+                try {
+                    JsonObject o = JsonParser.parseString(res.body()).getAsJsonObject();
+                    idToken = o.has("idToken") ? o.get("idToken").getAsString() : o.get("id_token").getAsString();
+                    refreshToken = o.has("refreshToken") ? o.get("refreshToken").getAsString() : o.get("refresh_token").getAsString();
+                    long expires = o.has("expiresIn") ? Long.parseLong(o.get("expiresIn").getAsString())
+                        : Long.parseLong(o.get("expires_in").getAsString());
+                    tokenExpiresAt = System.currentTimeMillis() + Math.max(300, expires) * 1000L;
+                    syncStatus = "Синхронизация подключена";
+                } catch (Exception e) { idToken = ""; syncStatus = "Некорректный ответ Firebase Auth"; }
+            }
+        });
+    }
+
+    private static URI authorizedUri(String path) {
+        return URI.create(path + (path.contains("?") ? "&" : "?") + "auth=" +
+            java.net.URLEncoder.encode(idToken, java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    public static boolean remoteVisible(PlayerEntity p) { return visible(p); }
+    public static RemoteStyle remoteStyle(PlayerEntity p) {
+        return p == null || !visible(p) ? null : styles.get(p.getUuid());
     }
 
     // ── команды игрока ──
@@ -64,20 +172,22 @@ public class Emotes {
         var mc = MinecraftClient.getInstance();
         if (mc.player == null || type < 0 || type >= NAMES.length) return;
         active.put(mc.player.getUuid(), new Anim(type));
-        send(mc, "{\"e\":" + type + ",\"t\":" + System.currentTimeMillis() + "}");
+        lastAnimType = type; lastAnimStamp = System.currentTimeMillis();
+        send(mc, "{\"e\":" + type + ",\"t\":" + lastAnimStamp + "}");
     }
 
     public static void stop(MinecraftClient mc) {
         var a = active.get(mc.player.getUuid());
         if (a == null || a.stop != 0) return;
         a.stop = System.currentTimeMillis();
+        lastAnimType = -1; lastAnimStamp = a.stop;
         send(mc, "{\"e\":-1,\"t\":" + a.stop + "}");
     }
 
     /** Вызывается при выходе с сервера: убирает мою запись, чтобы друзья не видели меня «в сети». */
     public static void leave() {
-        if (!room.isEmpty() && self != null) {
-            HTTP.sendAsync(HttpRequest.newBuilder(URI.create(room + "/" + self + ".json"))
+        if (!room.isEmpty() && self != null && !idToken.isEmpty()) {
+            HTTP.sendAsync(HttpRequest.newBuilder(authorizedUri(room + "/" + self + ".json"))
                 .timeout(Duration.ofSeconds(5)).DELETE().build(), HttpResponse.BodyHandlers.discarding());
         }
         forget();
@@ -85,10 +195,11 @@ public class Emotes {
     }
 
     private static void send(MinecraftClient mc, String body) {
-        String base = base(mc);
-        if (base == null) return;
-        HTTP.sendAsync(HttpRequest.newBuilder(URI.create(base + "/" + mc.player.getUuid() + ".json"))
-            .timeout(Duration.ofSeconds(5)).method("PATCH", HttpRequest.BodyPublishers.ofString(body)).build(),
+        String b = base(mc);
+        if (b == null || idToken.isEmpty()) return;
+        HTTP.sendAsync(HttpRequest.newBuilder(authorizedUri(b + "/" + mc.player.getUuid() + ".json"))
+            .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json")
+            .method("PATCH", HttpRequest.BodyPublishers.ofString(body)).build(),
             HttpResponse.BodyHandlers.discarding());
     }
 
@@ -98,6 +209,16 @@ public class Emotes {
         o.addProperty("n", mc.player.getName().getString());
         o.addProperty("p", Borsh.pet);
         o.addProperty("c", Borsh.cosmetic);
+        o.addProperty("a", Cosmetics.aura);
+        o.addProperty("w", Cosmetics.wings);
+        o.addProperty("ae", Cosmetics.auraEnabled);
+        o.addProperty("we", Cosmetics.wingsEnabled);
+        o.addProperty("hat", Config.ON[8]);
+        o.addProperty("headHalo", Config.ON[58]);
+        o.addProperty("halo", Config.ON[70]);
+        o.addProperty("orbit", Config.ON[71]);
+        o.addProperty("e", lastAnimType);
+        o.addProperty("t", lastAnimStamp);
         o.add("h", sv);
         send(mc, o.toString());
     }
@@ -151,18 +272,22 @@ public class Emotes {
         nextBeat = nextPoll = 0;
         users.clear(); pets.clear(); cosmetics.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
         active.keySet().removeIf(id -> !id.equals(self));
+        styles.clear();
     }
 
     public static void tick(MinecraftClient mc) {
         self = mc.player.getUuid();
+        ensureAuth();
         long now = System.currentTimeMillis();
         String base = base(mc);
         if (base == null) {
             if (!room.isEmpty()) forget();
         } else {
             if (!base.equals(room)) { forget(); room = base; }
-            if (now >= nextBeat) { nextBeat = now + BEAT_MS; heartbeat(mc); }
-            if (!busy && now >= nextPoll) { nextPoll = now + POLL_MS; poll(mc, base); }
+            if (!idToken.isEmpty()) {
+                if (now >= nextBeat) { nextBeat = now + BEAT_MS; heartbeat(mc); }
+                if (!busy && now >= nextPoll) { nextPoll = now + POLL_MS; poll(mc, base); }
+            }
         }
 
         var mine = active.get(self);
@@ -194,15 +319,29 @@ public class Emotes {
             }
             int cosmetic = me ? Borsh.cosmetic : cosmetics.getOrDefault(pl.getUuid(), 0);
             if (cosmetic > 0) cosmeticEffect(mc, pl, cosmetic, now);
+            if (!me) {
+                RemoteStyle style = styles.get(pl.getUuid());
+                if (style != null && style.auraEnabled() && pl.age % 4 == 0) {
+                    int[] auraColors = {0xB388FF, 0x292333, 0x55C8FF, 0x8B5CFF};
+                    int col = auraColors[Math.floorMod(style.aura(), auraColors.length)];
+                    double angle = now * .002 + (pl.getUuid().hashCode() & 7);
+                    mc.world.addParticle(new DustParticleEffect(col, .75f), pl.getX()+Math.cos(angle)*.72,
+                        pl.getY()+.25+(pl.age%18)/12.0, pl.getZ()+Math.sin(angle)*.72, 0, .012, 0);
+                }
+            }
         }
     }
 
     private static void poll(MinecraftClient mc, String base) {
+        if (idToken.isEmpty()) return;
         busy = true;
-        HTTP.sendAsync(HttpRequest.newBuilder(URI.create(base + ".json")).timeout(Duration.ofSeconds(5)).build(),
+        HTTP.sendAsync(HttpRequest.newBuilder(authorizedUri(base + ".json")).timeout(Duration.ofSeconds(5)).build(),
             HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> mc.execute(() -> {
                 busy = false;
-                if (err == null && res.statusCode() == 200 && base.equals(room)) read(mc, res.body());
+                if (err != null || res == null) { syncStatus = "Нет соединения с Firebase"; return; }
+                if (res.statusCode() == 200 && base.equals(room)) { syncStatus = "Синхронизация подключена"; read(mc, res.body()); }
+                else if (res.statusCode() == 401 || res.statusCode() == 403) syncStatus = "Firebase DB: проверь правила доступа";
+                else syncStatus = "Firebase DB error: " + res.statusCode();
             }));
     }
 
@@ -212,6 +351,7 @@ public class Emotes {
         Map<UUID, String> aliveUsers = new HashMap<>();
         Map<UUID, Integer> alivePets = new HashMap<>();
         Map<UUID, Integer> aliveCosmetics = new HashMap<>();
+        Map<UUID, RemoteStyle> aliveStyles = new HashMap<>();
         try {
             JsonElement root = JsonParser.parseString(body);
             if (root.isJsonObject()) for (var en : root.getAsJsonObject().entrySet()) {
@@ -233,6 +373,15 @@ public class Emotes {
                 aliveUsers.put(id, o.has("n") ? o.get("n").getAsString() : "");
                 alivePets.put(id, o.has("p") ? o.get("p").getAsInt() : 0);
                 aliveCosmetics.put(id, o.has("c") ? Math.max(0, Math.min(5, o.get("c").getAsInt())) : 0);
+                aliveStyles.put(id, new RemoteStyle(
+                    o.has("a") ? Math.floorMod(o.get("a").getAsInt(), Cosmetics.AURAS.length) : 0,
+                    o.has("w") ? Math.floorMod(o.get("w").getAsInt(), Cosmetics.WINGS.length) : 0,
+                    o.has("ae") && o.get("ae").getAsBoolean(),
+                    o.has("we") && o.get("we").getAsBoolean(),
+                    o.has("hat") && o.get("hat").getAsBoolean(),
+                    o.has("headHalo") && o.get("headHalo").getAsBoolean(),
+                    o.has("halo") && o.get("halo").getAsBoolean(),
+                    o.has("orbit") && o.get("orbit").getAsBoolean()));
 
                 if (!first && o.has("e") && (prevT == null || prevT != t)) {
                     var pl = mc.world.getPlayerByUuid(id);
@@ -258,6 +407,7 @@ public class Emotes {
             users.clear(); users.putAll(aliveUsers);
             pets.clear(); pets.putAll(alivePets);
             cosmetics.clear(); cosmetics.putAll(aliveCosmetics);
+            styles.clear(); styles.putAll(aliveStyles);
             active.keySet().removeIf(id -> !id.equals(self) && !users.containsKey(id));
         } catch (RuntimeException ex) { ex.printStackTrace(); }
     }

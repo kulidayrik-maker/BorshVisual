@@ -199,7 +199,7 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if (Borsh.menu.matchesKey(key, scan)) { close(); return true; }
+        if (key == GLFW.GLFW_KEY_ESCAPE) { close(); return true; }
         return super.keyPressed(key, scan, mods);
     }
     @Override public void removed() { Config.save(); }

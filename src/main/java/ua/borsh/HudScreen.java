@@ -65,7 +65,7 @@ public class HudScreen extends Screen {
     @Override public void close() { client.setScreen(new MenuScreen()); }
     @Override public void removed() { Config.save(); }
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (key == GLFW.GLFW_KEY_ESCAPE || Borsh.menu.matchesKey(key, scan)) { close(); return true; }
+        if (key == GLFW.GLFW_KEY_ESCAPE) { close(); return true; }
         return super.keyPressed(key, scan, mods);
     }
     @Override public boolean shouldPause() { return false; }

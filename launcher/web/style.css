@@ -933,3 +933,45 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .account-microsoft-panel #logoutMicrosoftBtn{height:27px;font-size:8px}
 .account-microsoft-panel .microsoft-auth-foot{font-size:7px;line-height:1.45;color:#827b92}
 .account-name-edit input:disabled,.account-name-edit .btn:disabled{opacity:.45;cursor:not-allowed}
+
+
+/* BorshVisual 1.7.5 — softer desktop surfaces, restrained depth and consistent corner language. */
+:root{
+  --bg:#0d0e14; --bg2:#141620; --card:rgba(255,255,255,.028); --line:rgba(211,205,245,.085);
+  --fg:#f0eef7; --dim:#9693a8; --dim2:#716e82; --acc:#7566df; --acc2:#9a8df0; --acc-d:#5147ad;
+  --r:14px;
+}
+.app{
+  background:radial-gradient(760px 480px at 34% 45%,rgba(91,73,170,.16),transparent 72%),
+             radial-gradient(560px 420px at 100% 100%,rgba(54,48,100,.10),transparent 72%),#0d0e14;
+}
+.titlebar{padding-left:20px;gap:14px}
+.logo{color:#a397ef}
+.ver{border-radius:7px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.045)}
+.account{border-radius:11px;background:rgba(23,24,34,.72);border-color:rgba(255,255,255,.075)}
+.winctl button{border-radius:9px}
+.nav{border-radius:13px;transition:background .19s ease,color .19s ease,transform .19s ease}
+.nav:hover{transform:translateY(-1px)}
+.nav.active{background:linear-gradient(145deg,#786be2,#594ab8);box-shadow:0 5px 16px rgba(83,68,173,.22)}
+.stage{border:1px solid rgba(225,220,255,.055);border-radius:18px;background-color:rgba(15,16,24,.34)}
+.box,.mc,.pet,.friend-row,.friends-side-card,.mods-filter-panel,.account-side-panel,.assistant-shell,
+.catalog-card,.cosmetic-card,.kill-card,.skin-selection-card{border-radius:13px}
+.btn{border-radius:9px;transition:background .18s ease,border-color .18s ease,transform .18s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn.primary{background:linear-gradient(140deg,#796be4,#5d50c5);box-shadow:0 4px 12px rgba(79,66,169,.16)}
+.play{border-radius:13px;background:linear-gradient(145deg,#7568de,#5648b8);box-shadow:0 8px 22px rgba(70,59,145,.24),inset 0 1px 0 rgba(255,255,255,.18)}
+.sq{border-radius:12px}
+.mc .ico,.pet canvas,.cosmetic-icon,.friend-avatar,.mini-avatar{border-radius:9px}
+input[type=text],input:not([type]),textarea,select{border-radius:9px;border-color:rgba(211,205,245,.10);background:rgba(8,9,14,.34)}
+input[type=text]:focus,input:not([type]):focus,textarea:focus,select:focus{border-color:rgba(154,141,240,.62);box-shadow:0 0 0 3px rgba(117,102,223,.10)}
+.friends-page,.kill-page,.assistant-shell,.catalog-layout,.mods-workspace,.account-workspace{scrollbar-color:#45415a transparent}
+.toast{border-radius:11px;box-shadow:0 12px 32px rgba(0,0,0,.26)}
+.pet:hover,.friend-row:hover,.mc:hover{border-color:rgba(164,151,240,.20);transform:translateY(-1px)}
+.pet,.friend-row,.mc{transition:background .18s ease,border-color .18s ease,transform .18s ease}
+/* Distinguish major panels from controls instead of rounding every element identically. */
+.catalog-layout,.mods-workspace,.account-workspace,.friends-workspace,.assistant-shell{border-radius:15px}
+.catalog-grid .cosmetic-card{border-radius:12px}
+.account-scene{border-radius:15px}
+.assistant-message{border-radius:12px}
+.assistant-composer{border-radius:12px}

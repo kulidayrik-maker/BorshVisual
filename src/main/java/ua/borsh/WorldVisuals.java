@@ -63,6 +63,23 @@ public final class WorldVisuals {
         drawWaves(lines, entry, segments);
         if (Config.ON[72] || Config.ON[73]) drawPlayerOverlays(mc, lines, entry, player);
         if (Config.ON[74]) drawDroppedItems(mc, lines, entry, player);
+
+        // Render equipment advertised by online Borsh friends (their client publishes the state via Firebase).
+        for (var other : mc.world.getPlayers()) {
+            if (other == player || !other.isAlive()) continue;
+            Emotes.RemoteStyle style = Emotes.remoteStyle(other);
+            if (style == null || !Emotes.remoteVisible(other)) continue;
+            if (style.hat()) drawChinaHat(lines, entry, other.getX(), other.getY()+other.getHeight()+.12,
+                other.getZ(), other.age, 0xFFB58BFF, segments, .5f);
+            if (style.wingsEnabled()) drawWings(lines, entry, other.getX(), other.getY(), other.getZ(),
+                other.getYaw(), other.age, style.wings(), Config.ON[34]);
+            if (style.headHalo()) drawHeadHalo(lines, entry, other.getX(), other.getY()+other.getHeight()+.28,
+                other.getZ(), other.age, 0xFFB58BFF, segments);
+            if (style.halo()) drawHalo(lines, entry, other.getX(), other.getY(), other.getZ(), other.age,
+                0xFFB58BFF, segments, .55);
+            if (style.orbit()) drawOrbit(lines, entry, other.getX(), other.getY()+.9, other.getZ(), other.age,
+                0xFFB58BFF, segments, .62);
+        }
         matrices.pop();
     }
 

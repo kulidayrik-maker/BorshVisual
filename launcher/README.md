@@ -78,3 +78,7 @@ The launcher pages use a compact left navigation rail and page layouts based on 
 4. New Entra applications may need Microsoft's separate Minecraft API permission approval. If sign-in returns `AzureAppNotPermitted` / HTTP 403, this approval is required; the launcher cannot bypass it.
 
 Offline profiles remain available, but cannot authenticate to servers that require a licensed Microsoft Java account (`online-mode`).
+
+
+### Сохранения одиночных миров
+При запуске лаунчер синхронизирует каталоги `.minecraft/saves` и `.minecraft/borsh/saves`, после закрытия игры переносит более свежие миры обратно. Резервные копии заменяемых миров лежат в `saves/.borsh-backups`.

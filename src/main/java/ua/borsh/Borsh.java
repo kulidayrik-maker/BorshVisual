@@ -67,7 +67,18 @@ public class Borsh implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            while (menu.wasPressed()) mc.setScreen(new MenuScreen());
+            while (menu.wasPressed()) {
+                if (mc.currentScreen == null) {
+                    mc.setScreen(new MenuScreen());
+                } else if (mc.currentScreen instanceof BorshTitle) {
+                    mc.setScreen(new MenuScreen());
+                } else if (mc.currentScreen instanceof MenuScreen || mc.currentScreen instanceof FriendsScreen ||
+                           mc.currentScreen instanceof EmoteScreen || mc.currentScreen instanceof SettingsScreen ||
+                           mc.currentScreen instanceof HudScreen || mc.currentScreen instanceof V17Screen ||
+                           mc.currentScreen instanceof NotificationsScreen) {
+                    mc.setScreen(null);
+                }
+            }
             if (mc.currentScreen != null && mc.currentScreen.getClass() == net.minecraft.client.gui.screen.TitleScreen.class) mc.setScreen(new BorshTitle());
             if (mc.player == null || mc.world == null || mc.isPaused()) return;
             if (++killConfigPoll >= 20) {

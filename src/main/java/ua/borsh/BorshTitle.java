@@ -125,7 +125,7 @@ public class BorshTitle extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if (Borsh.menu.matchesKey(key, scan)) { client.setScreen(new MenuScreen()); return true; }
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { return super.keyPressed(key, scan, mods); }
         return super.keyPressed(key, scan, mods);
     }
 
