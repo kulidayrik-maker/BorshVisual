@@ -8,3 +8,8 @@ binding = "DB"
 database_name = "borshvisual-accounts"
 database_id = "6f9a8c6d-db08-4c1e-9560-8aed358c3cb9"
 migrations_dir = "migrations"
+
+# After creating the private R2 bucket `borshvisual-downloads`, enable this binding:
+# [[r2_buckets]]
+# binding = "LAUNCHERS"
+# bucket_name = "borshvisual-downloads"

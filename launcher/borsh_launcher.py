@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "2.1.3-v24.1.2"
-MOD_BUILD_VERSION = "1.8.4-v24.1.2"
+APP_VERSION = "2.2.0-v24.3"
+MOD_BUILD_VERSION = "1.8.4-v24.1.2"  # launcher-only update; Fabric mod source unchanged
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -20,6 +20,13 @@ NICK_RE = re.compile(r"^[A-Za-z0-9_]{3,16}$")
 
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))      # внутри .exe — распакованные ресурсы
 HERE = Path(__file__).resolve().parent
+try:
+    _build_config = json.loads((BASE / "build_config.json").read_text(encoding="utf-8-sig"))
+    if not isinstance(_build_config, dict): _build_config = {}
+except (OSError, ValueError):
+    _build_config = {}
+DEFAULT_BORSH_API_URL = str(os.getenv("BORSH_API_URL") or _build_config.get("api_url") or "").strip().rstrip("/")
+DEFAULT_ACCOUNT_SITE_URL = str(os.getenv("BORSH_ACCOUNT_WEB_URL") or _build_config.get("account_site_url") or "").strip().rstrip("/")
 WEB = BASE / "web"
 DATA = Path(os.getenv("APPDATA") or Path.home()) / "BorshLauncher"
 CFG_FILE = DATA / "config.json"
@@ -115,7 +122,7 @@ class Config(dict):
                 "premium_name": "", "premium_uuid": "", "profiles": [],
                 "auth_mode": "offline", "microsoft_name": "", "microsoft_uuid": "",
                 "microsoft_refresh_token_enc": "", "microsoft_client_id": os.getenv("BORSH_MS_CLIENT_ID", ""),
-                "account_profiles": {}, "account_active_nicks": {}, "last_borsh_account": "", "borsh_api_url": os.getenv("BORSH_API_URL", ""), "borsh_access_token_enc": ""}
+                "account_profiles": {}, "account_active_nicks": {}, "last_borsh_account": "", "borsh_api_url": DEFAULT_BORSH_API_URL, "borsh_account_site_url": DEFAULT_ACCOUNT_SITE_URL, "borsh_access_token_enc": ""}
 
     def __init__(self):
         super().__init__(self.DEFAULTS)
@@ -146,6 +153,10 @@ class Config(dict):
         self["profiles"] = clean
         if self.get("auth_mode") not in ("offline", "microsoft"):
             self["auth_mode"] = "offline"
+        if not str(self.get("borsh_api_url", "")).strip() and DEFAULT_BORSH_API_URL:
+            self["borsh_api_url"] = DEFAULT_BORSH_API_URL
+        if not str(self.get("borsh_account_site_url", "")).strip() and DEFAULT_ACCOUNT_SITE_URL:
+            self["borsh_account_site_url"] = DEFAULT_ACCOUNT_SITE_URL
         self["microsoft_client_id"] = str(self.get("microsoft_client_id") or os.getenv("BORSH_MS_CLIENT_ID", "")).strip()
         self.save()
 
@@ -197,6 +208,34 @@ class Api:
 
     def auth_server_url(self):
         return {"url": self._api_base()}
+
+    def set_account_website_url(self, url):
+        value = str(url or "").strip().rstrip("/")
+        if value:
+            try:
+                parsed = urllib.parse.urlparse(value)
+                if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                    return {"ok": False, "error": "Сайт аккаунтов должен иметь корректный HTTPS-адрес."}
+            except Exception:
+                return {"ok": False, "error": "Некорректный адрес сайта аккаунтов."}
+        self.cfg["borsh_account_site_url"] = value
+        return {"ok": bool(self.cfg.save()), "url": value}
+
+    def account_website_url(self):
+        return {"url": str(self.cfg.get("borsh_account_site_url", "") or os.getenv("BORSH_ACCOUNT_WEB_URL", "")).strip()}
+
+    def open_account_website(self):
+        value = str(self.cfg.get("borsh_account_site_url", "") or os.getenv("BORSH_ACCOUNT_WEB_URL", "")).strip()
+        if not value:
+            return {"ok": False, "error": "Сайт аккаунтов ещё не подключён. Его адрес появится после публикации сайта BorshVisual."}
+        try:
+            parsed = urllib.parse.urlparse(value)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                return {"ok": False, "error": "В настройках указан некорректный HTTPS-адрес сайта."}
+            webbrowser.open(value)
+            return {"ok": True}
+        except Exception:
+            return {"ok": False, "error": "Не удалось открыть сайт аккаунтов."}
 
     def _auth_request(self, path, payload=None, method=None, auth=True):
         base = self._api_base()
@@ -277,14 +316,6 @@ class Api:
         user = result.get("user", {})
         self._account = str(user.get("username", ""))
         return {"required": True, "authenticated": bool(self._account), "username": self._account, "server_configured": True, "server_url": self._api_base(), "friend_code": user.get("friend_code", "")}
-
-    def register_account(self, username, password, license_code):
-        username=str(username or "").strip(); password=str(password or ""); license_code=str(license_code or "").strip().upper()
-        if not NICK_RE.fullmatch(username): return {"ok":False,"error":"Логин: 3–16 символов, латиница, цифры и _."}
-        if len(password)<10 or len(password)>128: return {"ok":False,"error":"Пароль должен содержать 10–128 символов."}
-        if not license_code: return {"ok":False,"error":"Введи одноразовый код активации из покупки."}
-        result=self._auth_request("/v1/register",{"username":username,"password":password,"license_code":license_code},auth=False)
-        return self._accept_auth_result(result)
 
     def create_game_token(self):
         """Mint a 12-hour token restricted to in-game presence and friend operations."""

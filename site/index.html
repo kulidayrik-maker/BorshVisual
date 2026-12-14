@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e3212b">
+  <meta name="description" content="BorshVisual — лаунчер Minecraft с визуальными эффектами, косметикой, HUD и системой друзей.">
+  <title>BorshVisual — Minecraft, но по-твоему</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/config.js"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="noise"></div>
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="BorshVisual главная">
+      <span class="brand-mark">B</span><span>BORSH<span class="brand-red">VISUAL</span></span>
+    </a>
+    <nav class="nav-links" aria-label="Главная навигация">
+      <a href="#features">Возможности</a><a href="#buy">Покупка</a><a href="#faq">FAQ</a>
+    </nav>
+    <button class="nav-account" id="openAccountTop">Личный кабинет <span>↗</span></button>
+    <button class="mobile-menu" id="mobileMenu" aria-label="Открыть меню">☰</button>
+  </header>
+
+  <main id="home">
+    <section class="hero section-wrap">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="pulse-dot"></span> MINECRAFT 1.21.4 · FABRIC</div>
+        <h1>ТВОЙ МИР.<br><span>ТВОИ ПРАВИЛА.</span></h1>
+        <p class="hero-lead">BorshVisual — отдельный лаунчер для Minecraft с визуальными настройками, косметикой, анимациями и удобными игровыми инструментами.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#buy">Получить BorshVisual <span>→</span></a>
+          <a class="button button-ghost" href="#features">Изучить возможности</a>
+        </div>
+        <div class="hero-note"><span class="mini-check">✓</span> Покупка только через FunPay · доступ после активации ключа</div>
+      </div>
+      <div class="hero-art" aria-label="Декоративная иллюстрация BorshVisual">
+        <div class="art-glow"></div><div class="art-ring ring-one"></div><div class="art-ring ring-two"></div>
+        <div class="art-card card-back"><span class="tiny-label">VISUAL ENGINE</span><div class="fake-bars"><i></i><i></i><i></i><i></i></div></div>
+        <div class="art-card card-front"><div class="card-head"><span class="brand-mark small">B</span><span> BORSH VISUAL</span><span class="online-pill">ONLINE</span></div><div class="preview-player"><div class="player-head"></div><div class="player-body"></div><div class="player-arm left"></div><div class="player-arm right"></div><div class="player-leg leg-left"></div><div class="player-leg leg-right"></div><div class="player-aura"></div></div><div class="card-footer"><span>VISUALS ENABLED</span><strong>24.3</strong></div></div>
+        <div class="float-chip chip-top">✦ 3D COSMETICS</div><div class="float-chip chip-bottom">◈ SMOOTH HUD</div>
+      </div>
+    </section>
+
+    <section class="ticker" aria-label="Возможности"><div>VISUALS <b>✳</b> COSMETICS <b>✳</b> ANIMATIONS <b>✳</b> PARTY <b>✳</b> HUD EDITOR <b>✳</b> WAYPOINTS <b>✳</b> VISUALS <b>✳</b> COSMETICS <b>✳</b> ANIMATIONS <b>✳</b></div></section>
+
+    <section class="features section-wrap" id="features">
+      <div class="section-heading"><div><div class="eyebrow red-eyebrow">ONE CLIENT · MORE CONTROL</div><h2>БОЛЬШЕ, ЧЕМ <span>ПРОСТО ЛАУНЧЕР</span></h2></div><p>Настраивай игровой интерфейс, выбирай косметику и собирай свой стиль. Все основные инструменты — в одном месте.</p></div>
+      <div class="feature-grid">
+        <article class="feature-card feature-large"><div class="feature-icon red-icon">◈</div><div class="feature-visual visual-hud"><div class="hud-top">FPS <b>240</b><span>·</span> PING <b>32</b></div><div class="hud-cross">+</div><div class="hud-bottom">W&nbsp; A&nbsp; S&nbsp; D <span> | </span> CPS 12</div></div><h3>Настраиваемый HUD</h3><p>Keystrokes, CPS, координаты, информация о цели и редактор расположения элементов.</p></article>
+        <article class="feature-card"><div class="feature-icon">✧</div><div class="feature-visual visual-cosmetics"><div class="cosmetic-orbit"></div><div class="cosmetic-spark">✦</div><div class="cosmetic-label">3D / FX</div></div><h3>Косметика и эффекты</h3><p>Крылья, ауры, Halo, China Hat и другие визуальные элементы.</p></article>
+        <article class="feature-card"><div class="feature-icon">⌁</div><div class="feature-visual visual-party"><div class="party-avatar">Y</div><div class="party-line"></div><div class="party-avatar second">A</div><div class="party-status">PARTY CONNECTED</div></div><h3>Друзья и Party</h3><p>Коды друзей, группы, совместные метки и отображение присутствия.</p></article>
+        <article class="feature-card"><div class="feature-icon">◎</div><div class="feature-visual visual-world"><div class="map-grid"></div><span class="map-pin pin-a">◆</span><span class="map-pin pin-b">◆</span><span class="map-route"></span></div><h3>Метки и навигация</h3><p>Ставь точки, сохраняй координаты и отмечай важные места мира.</p></article>
+        <article class="feature-card"><div class="feature-icon">◌</div><div class="feature-visual visual-motion"><div class="motion-person"></div><div class="motion-trail"></div><div class="motion-trail trail-two"></div></div><h3>Анимации</h3><p>Эмоции, танцы и плавные косметические анимации.</p></article>
+      </div>
+    </section>
+
+    <section class="buy-section" id="buy"><div class="section-wrap buy-wrap"><div class="buy-copy"><div class="eyebrow">READY TO JOIN?</div><h2>НАЧНИ СВОЮ<br><span>ИСТОРИЮ</span></h2><p>Приобрети доступ на FunPay, получи одноразовый ключ в автоматической выдаче и активируй его в личном кабинете BorshVisual.</p><div class="buy-points"><span>✓ Одна покупка — один ключ</span><span>✓ Регистрация после активации</span><span>✓ Скачивание в личном кабинете</span></div></div><div class="buy-card"><div class="buy-card-top"><span class="funpay-badge">FUNPAY</span><span class="secure-label">ВНЕШНЯЯ ПЛАТЁЖНАЯ ПЛОЩАДКА</span></div><div class="buy-card-title">BorshVisual Access</div><p>Единственный способ покупки — через FunPay. Цена, условия и оплата указаны на странице товара.</p><a class="button button-primary full-button" id="funpayBuy" href="https://funpay.com/" target="_blank" rel="noopener noreferrer">Купить на FunPay <span>↗</span></a><div class="buy-card-foot"><span>Оплата проходит на FunPay</span><span>После покупки — код активации</span></div></div></div></section>
+
+    <section class="account-section section-wrap" id="account"><div class="account-intro"><div class="eyebrow red-eyebrow">BORSH ACCOUNT</div><h2>ТВОЙ ЛИЧНЫЙ <span>КАБИНЕТ</span></h2><p>Активируй ключ покупки, управляй аккаунтом и скачивай лаунчер после проверки лицензии.</p></div>
+      <div class="account-panel" id="accountPanel">
+        <div class="account-tabs"><button class="account-tab active" data-tab="login">Войти</button><button class="account-tab" data-tab="register">Создать аккаунт</button></div>
+        <form id="loginForm" class="account-form">
+          <label>Логин<input name="username" autocomplete="username" minlength="3" maxlength="16" placeholder="Твой логин" required></label>
+          <label>Пароль<input name="password" type="password" autocomplete="current-password" placeholder="Твой пароль" required></label>
+          <button class="button button-primary full-button" type="submit">Войти в аккаунт <span>→</span></button>
+          <p class="form-hint">Ещё нет аккаунта? Сначала купи доступ на FunPay и выбери «Создать аккаунт».</p>
+        </form>
+        <form id="registerForm" class="account-form hidden">
+          <label>Код активации<input name="license_code" autocomplete="off" placeholder="BV-XXXX-XXXX-XXXX" required></label>
+          <label>Придумай логин<input name="username" autocomplete="username" minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" placeholder="Например, Player_01" required></label>
+          <label>Придумай пароль<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" placeholder="Не менее 10 символов" required></label>
+          <button class="button button-primary full-button" type="submit">Активировать ключ и создать аккаунт <span>→</span></button>
+          <p class="form-hint">Ключ одноразовый. Не отправляй его другим людям.</p>
+        </form>
+        <div id="accountStatus" class="status-message" role="status" aria-live="polite"></div>
+      </div>
+      <div class="dashboard hidden" id="dashboard">
+        <div class="dashboard-head"><div><div class="eyebrow red-eyebrow">ACCOUNT OVERVIEW</div><h3>Привет, <span id="dashboardName">Player</span></h3></div><button class="text-button" id="logoutButton">Выйти</button></div>
+        <div class="dashboard-grid">
+          <div class="dash-card"><span class="dash-label">СТАТУС ЛИЦЕНЗИИ</span><strong id="licenseStatus">Проверяем…</strong><small id="licenseDescription">Проверка доступа</small></div>
+          <div class="dash-card"><span class="dash-label">КОД ДРУГА</span><strong class="friend-code" id="friendCode">—</strong><button class="copy-button" id="copyFriendCode">Скопировать код</button></div>
+        </div>
+        <div class="activate-existing" id="activateExisting"><div><h4>Есть новый ключ?</h4><p>Активируй его на своём аккаунте.</p></div><form id="activateForm"><input name="license_code" placeholder="BV-XXXX-XXXX-XXXX" required><button class="button button-dark" type="submit">Активировать</button></form></div>
+        <div class="download-card"><div><div class="download-icon">↓</div><h4>Загрузить BorshVisual</h4><p id="downloadDescription">Скачивание доступно после активации лицензии.</p></div><button class="button button-primary" id="downloadButton" disabled>Скачать лаунчер <span>↓</span></button></div>
+        <div id="dashboardStatus" class="status-message" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="faq section-wrap" id="faq"><div class="section-heading"><div><div class="eyebrow red-eyebrow">GOOD TO KNOW</div><h2>ЧАСТЫЕ <span>ВОПРОСЫ</span></h2></div></div><div class="faq-list">
+      <details><summary>Как получить доступ?</summary><p>Нажми «Купить на FunPay», оплати товар на FunPay и получи одноразовый ключ через автоматическую выдачу. Затем активируй его на этой странице.</p></details>
+      <details><summary>Как скачать лаунчер?</summary><p>Создай аккаунт с кодом покупки или войди в существующий аккаунт с активной лицензией. Кнопка скачивания появится в личном кабинете после проверки доступа.</p></details>
+      <details><summary>Какая версия Minecraft поддерживается?</summary><p>Основная целевая версия проекта — Minecraft 1.21.4 с Fabric. Совместимость с другими версиями не обещается.</p></details>
+      <details><summary>Это официальный продукт Mojang или Microsoft?</summary><p>Нет. BorshVisual — независимый сторонний проект, не связанный с Mojang или Microsoft.</p></details>
+    </div></section>
+  </main>
+  <footer class="footer"><div class="section-wrap footer-inner"><a class="brand" href="#home"><span class="brand-mark">B</span><span>BORSH<span class="brand-red">VISUAL</span></span></a><span>© 2026 BorshVisual. Независимый проект.</span><a href="#account">Личный кабинет ↑</a></div></footer>
+</body>
+</html>

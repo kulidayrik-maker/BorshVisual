@@ -1004,3 +1004,24 @@ input[type=text]:focus,input:not([type]):focus,textarea:focus,select:focus{borde
 .btn.primary:hover,.nav.active:hover{background:#ef4551}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline-color:#ff5964}
 .account-profile.active,.skin-selection-card{border-color:#d92332}
+
+/* v24.3 — website registration, launcher login only */
+.account-gate{background:radial-gradient(760px 480px at 50% 35%,rgba(227,41,54,.18),transparent 68%),rgba(12,9,10,.88)}
+.account-gate-card{position:relative;width:min(420px,100%);padding:32px;border:1px solid rgba(255,255,255,.10);border-radius:26px;background:linear-gradient(155deg,#211719,#130f10);box-shadow:0 28px 100px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.055)}
+.gate-close{position:absolute;right:17px;top:15px;width:32px;height:32px;border-radius:10px;color:#b9acad;font-size:23px;line-height:1;transition:.18s}
+.gate-close:hover{background:rgba(255,255,255,.08);color:#fff}
+.gate-brand{margin-bottom:26px}.gate-heading h1{font-size:28px}.gate-heading p{line-height:1.55}
+.gate-input{margin-bottom:14px;background:#100d0e;border-radius:13px;border-color:rgba(255,255,255,.11);color:#fff}
+.gate-submit{height:48px;border-radius:13px;font-size:13px;margin-top:3px}
+.gate-site-link{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:14px;padding:8px;color:#ff8a91;font-size:11px;font-weight:650;cursor:pointer}
+.gate-site-link:hover{color:#fff}.gate-site-link span{font-size:14px}
+.gate-connection{margin-top:11px;border-top:1px solid rgba(255,255,255,.07);padding-top:12px}
+.gate-connection summary{color:#8f8183;font-size:10px;cursor:pointer;list-style:none}
+.gate-connection summary::-webkit-details-marker{display:none}
+.gate-connection summary:after{content:'＋';float:right;color:#e85a64}
+.gate-connection[open] summary:after{content:'−'}
+.gate-connection .gate-label{margin-top:11px}
+.gate-connection .gate-input{height:37px;font-size:10px;margin-bottom:8px}
+.gate-connection .btn{height:36px;font-size:10px}
+.gate-connection small{display:block;color:#86787a;font-size:9px;line-height:1.45;margin-top:8px}
+.gate-foot{margin-top:15px;font-size:9px;line-height:1.6}

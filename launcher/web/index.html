@@ -24,7 +24,7 @@
     </div>
     <div class="drag pywebview-drag-region"></div>
     <div class="chip" title="Время в игре"><i data-i="clock"></i><span id="playtime">0ч 0м</span></div>
-    <button class="account" id="accountBtn" title="Сменить ник">
+    <button class="account" id="accountBtn" title="Войти в аккаунт Borsh">
       <canvas id="avatar" width="8" height="8"></canvas><span id="accountName">Player</span>
     </button>
     <div class="winctl">
@@ -266,20 +266,26 @@
 
 <div class="account-gate" id="accountGate" hidden>
   <div class="account-gate-card">
+    <button class="gate-close" id="gateClose" type="button" aria-label="Закрыть">×</button>
     <div class="gate-brand"><span class="gate-logo">BV</span><span><b>BORSH VISUAL</b><small>YOUR ACCOUNT · YOUR GAME</small></span></div>
-    <div class="gate-heading"><span class="eyebrow">WELCOME TO BORSH</span><h1 id="gateTitle">Добро пожаловать</h1><p id="gateSubtitle">Войди или создай аккаунт Borsh Visual.</p></div>
-    <div class="gate-tabs"><button class="gate-tab active" id="gateModeLogin" type="button">Войти</button><button class="gate-tab" id="gateModeRegister" type="button">Зарегистрироваться</button></div>
-    <label class="gate-label" for="gateServerUrl">Сервер аккаунтов</label>
-    <input class="gate-input" id="gateServerUrl" type="url" placeholder="https://accounts.example.com" autocomplete="url">
-    <div class="gate-server-hint">Адрес сервера Borsh. Для регистрации нужен активированный код покупки.</div>
+    <div class="gate-heading"><span class="eyebrow">BORSH ACCOUNT</span><h1>Войти в аккаунт</h1><p>Войди, чтобы запустить игру и синхронизировать друзей и косметику.</p></div>
     <label class="gate-label" for="gateAccountName">Логин</label>
-    <input class="gate-input" id="gateAccountName" type="text" placeholder="Придумай логин" maxlength="16" autocomplete="username">
+    <input class="gate-input" id="gateAccountName" type="text" placeholder="Твой логин Borsh" maxlength="16" autocomplete="username">
     <label class="gate-label" for="gatePassword">Пароль</label>
-    <input class="gate-input" type="password" id="gatePassword" autocomplete="current-password" placeholder="Минимум 10 символов" maxlength="128">
-    <div id="gateLicenseWrap" hidden><label class="gate-label" for="gateLicense">Код активации</label><input class="gate-input" id="gateLicense" type="text" placeholder="BV-XXXX-XXXX-XXXX" maxlength="20" autocomplete="off"><div class="gate-server-hint">Код приходит после покупки и используется один раз.</div></div>
+    <input class="gate-input" type="password" id="gatePassword" autocomplete="current-password" placeholder="Пароль от аккаунта" maxlength="128">
     <div class="gate-error" id="gateError" role="alert"></div>
-    <button class="btn primary full gate-submit" id="gateLogin" type="button">Войти в аккаунт</button>
-    <small class="gate-foot">Borsh Visual account нужен для профиля, списка друзей и сетевой синхронизации. Пароль хранится на сервере только в виде защищённого хэша.</small>
+    <button class="btn primary full gate-submit" id="gateLogin" type="button">Войти и продолжить</button>
+    <button class="gate-site-link" id="gateWebsiteBtn" type="button">Создать аккаунт на сайте <span>↗</span></button>
+    <details class="gate-connection" id="gateConnection">
+      <summary>Настройка подключения</summary>
+      <label class="gate-label" for="gateServerUrl">Сервер аккаунтов (HTTPS)</label>
+      <input class="gate-input" id="gateServerUrl" type="url" placeholder="https://borshvisual-accounts....workers.dev" autocomplete="url">
+      <label class="gate-label" for="gateSiteUrl">Сайт BorshVisual (HTTPS)</label>
+      <input class="gate-input" id="gateSiteUrl" type="url" placeholder="https://твой-сайт.pages.dev" autocomplete="url">
+      <button class="btn full" id="gateSaveConnection" type="button">Сохранить адреса</button>
+      <small>Эти адреса настраиваются один раз. Регистрация аккаунтов выполняется на сайте, не в лаунчере.</small>
+    </details>
+    <small class="gate-foot">Для запуска BorshVisual нужен активный аккаунт. Если ты ещё не зарегистрирован, активируй ключ покупки и создай аккаунт на сайте.</small>
   </div>
 </div>
 <div class="toast" id="toast"></div>

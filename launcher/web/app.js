@@ -51,10 +51,12 @@ const mock = (() => {
       mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.7.6-v23.5", installed_mod_version: "1.7.6-v23.5", mod_needs_update: false }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
-    account_status: () => ok({required:false,authenticated:true,username:"Demo"}),
+    account_status: () => ok({required:true,authenticated:false,username:"",server_configured:false}),
     set_auth_server_url: () => ok({ok:false,error:"Настройка сервера доступна только в установленном лаунчере."}),
     auth_server_url: () => ok({url:""}),
-    register_account: () => ok({ok:false,error:"Регистрация доступна только в установленном лаунчере."}),
+    set_account_website_url: () => ok({ok:false,error:"Настройка сайта доступна только в установленном лаунчере."}),
+    account_website_url: () => ok({url:""}),
+    open_account_website: () => ok({ok:false,error:"Сайт аккаунтов доступен после настройки."}),
     login_account: () => ok({ok:false,error:"Вход доступен только в установленном лаунчере."}),
     logout_account: () => ok({ok:true}),
     change_account_password: () => ok({ok:false,error:"Смена пароля доступна только в установленном лаунчере."}),
@@ -187,7 +189,9 @@ function renderCards() {
 }
 
 function renderAccount() {
-  $("#accountName").textContent = S.nick;
+  const borshSignedIn = Boolean(S.account_status && S.account_status.authenticated);
+  $("#accountName").textContent = borshSignedIn ? (S.account_status.username || "Аккаунт") : "Войти";
+  $("#accountBtn").title = borshSignedIn ? `Аккаунт Borsh: ${S.account_status.username}` : "Войти в аккаунт Borsh";
   $("#tagName").textContent = S.nick;
   $("#nickInput").value = S.nick;
   const profileName = $("#profileNick");
@@ -438,45 +442,72 @@ async function start(a) {
   api = a; paintIcons();
   S = await api.init();
   const gate=$("#accountGate");
-  let gateMode="login";
-  const setGateMode=(mode)=>{
-    gateMode=mode;
-    $("#gateModeLogin").classList.toggle("active",mode==="login");
-    $("#gateModeRegister").classList.toggle("active",mode==="register");
-    $("#gateLicenseWrap").hidden=mode!=="register";
-    $("#gateTitle").textContent=mode==="login"?"С возвращением":"Создай аккаунт";
-    $("#gateSubtitle").textContent=mode==="login"?"Войди в свой аккаунт Borsh Visual.":"Зарегистрируй аккаунт и активируй покупку.";
-    $("#gateLogin").textContent=mode==="login"?"Войти в аккаунт":"Создать аккаунт";
-    $("#gatePassword").autocomplete=mode==="login"?"current-password":"new-password";
-    $("#gateError").textContent="";
+  const openAccountGate = async () => {
+    const auth = await api.account_status();
+    S.account_status = auth;
+    if (auth && auth.authenticated) {
+      renderAccount();
+      setView("accounts");
+      return;
+    }
+    const server = api.auth_server_url ? await api.auth_server_url() : {url:""};
+    const site = api.account_website_url ? await api.account_website_url() : {url:""};
+    const serverField=$("#gateServerUrl"), siteField=$("#gateSiteUrl");
+    if(serverField && document.activeElement!==serverField) serverField.value=server.url||"";
+    if(siteField && document.activeElement!==siteField) siteField.value=site.url||"";
+    $("#gateError").textContent = auth && auth.error ? auth.error : "";
+    gate.hidden=false;
+    requestAnimationFrame(()=>$("#gateAccountName").focus());
   };
-  $("#gateModeLogin").onclick=()=>setGateMode("login");
-  $("#gateModeRegister").onclick=()=>setGateMode("register");
-  if(api.auth_server_url){const saved=await api.auth_server_url();$("#gateServerUrl").value=saved.url||"";}
+  const closeAccountGate = () => { gate.hidden=true; $("#gateError").textContent=""; };
+  const saveGateConnection = async () => {
+    const serverUrl=$("#gateServerUrl").value.trim();
+    const siteUrl=$("#gateSiteUrl").value.trim();
+    if(serverUrl){
+      const saved=await api.set_auth_server_url(serverUrl);
+      if(!saved || !saved.ok) throw new Error(saved?.error||"Не удалось сохранить сервер аккаунтов.");
+    }
+    if(api.set_account_website_url){
+      const savedSite=await api.set_account_website_url(siteUrl);
+      if(!savedSite || !savedSite.ok) throw new Error(savedSite?.error||"Не удалось сохранить сайт аккаунтов.");
+    }
+    return true;
+  };
+  $("#gateClose").onclick=closeAccountGate;
+  $("#gateSaveConnection").onclick=async()=>{
+    const b=$("#gateSaveConnection"); b.disabled=true;
+    try{await saveGateConnection(); $("#gateError").textContent="Адреса сохранены.";}
+    catch(e){$("#gateError").textContent=e.message||"Не удалось сохранить настройки.";}
+    finally{b.disabled=false;}
+  };
+  $("#gateWebsiteBtn").onclick=async()=>{
+    const result=await api.open_account_website();
+    if(!result || !result.ok) toast("Сайт аккаунтов",result?.error||"Сайт ещё не настроен.",true);
+  };
   const submitGate=async()=>{
     const username=$("#gateAccountName").value.trim(), password=$("#gatePassword").value;
-    const serverUrl=$("#gateServerUrl").value.trim();
     const button=$("#gateLogin");
-    $("#gateError").textContent="";button.disabled=true;button.textContent=gateMode==="login"?"Входим…":"Создаём аккаунт…";
+    $("#gateError").textContent="";button.disabled=true;button.textContent="Входим…";
     try{
-      const saved=await api.set_auth_server_url(serverUrl);
-      if(!saved||!saved.ok)throw new Error(saved?.error||"Не удалось сохранить адрес сервера.");
-      const result=gateMode==="login"
-        ? await api.login_account(username,password)
-        : await api.register_account(username,password,$("#gateLicense").value.trim());
-      if(!result||!result.ok)throw new Error(result?.error||"Не удалось выполнить операцию.");
-      $("#gatePassword").value="";$("#gateLicense").value="";gate.hidden=true;
+      if($("#gateServerUrl").value.trim() || $("#gateSiteUrl").value.trim()) await saveGateConnection();
+      const result=await api.login_account(username,password);
+      if(!result || !result.ok) throw new Error(result?.error||"Не удалось войти в аккаунт.");
+      $("#gatePassword").value="";gate.hidden=true;
       S=await api.init();
       $("#mcDir").textContent=S.mc_dir+(S.mc_found?"":"  (будет создана)");$("#instDir").textContent=S.inst_dir;
       renderAccount();await renderProfile();await refreshFriends();
-      toast(gateMode==="login"?"Вход выполнен":"Аккаунт создан",`Добро пожаловать, ${result.username||username}.`);
+      toast("Вход выполнен",`Добро пожаловать, ${result.username||username}.`);
     }catch(error){$("#gateError").textContent=error.message||"Ошибка подключения к серверу аккаунтов.";}
-    finally{button.disabled=false;button.textContent=gateMode==="login"?"Войти в аккаунт":"Создать аккаунт";}
+    finally{button.disabled=false;button.textContent="Войти и продолжить";}
   };
   $("#gateLogin").onclick=submitGate;
-  ["#gatePassword","#gateLicense"].forEach(sel=>$(sel)?.addEventListener("keydown",e=>{if(e.key==="Enter")submitGate();}));
-  setGateMode("login");
-  if(S.account_status&&S.account_status.required&&!S.account_status.authenticated){gate.hidden=false;}
+  ["#gatePassword","#gateAccountName"].forEach(sel=>$(sel)?.addEventListener("keydown",e=>{if(e.key==="Enter")submitGate();}));
+  // The main launcher remains visible at startup. Authentication is mandatory only for playing.
+  if(S.account_status && S.account_status.authenticated){
+    S.account_status = await api.account_status();
+  }
+  $("#accountBtn").onclick=openAccountGate;
+  // Keep the gate closed on startup; the Play action will request sign-in when needed.
   $("#ver").textContent = S.version;
   $("#mcDir").textContent = S.mc_dir + (S.mc_found ? "" : "  (будет создана)");
   $("#instDir").textContent = S.inst_dir;
@@ -535,7 +566,7 @@ async function start(a) {
   $("#loginMicrosoftBtn").onclick=async()=>{toast("Вход Microsoft","Откроется официальный браузер Microsoft. Не вводи пароль в Borsh Launcher.");const r=await api.login_microsoft();if(!r.ok)return toast("Не удалось войти",r.error||"",true);S.nick=r.nick;renderAccount();await renderProfile();toast("Microsoft подключён",`${r.nick}. При следующем запуске Minecraft будет использован online-токен.`);};
   $("#logoutMicrosoftBtn").onclick=async()=>{const r=await api.logout_microsoft();if(!r.ok)return toast("Не удалось выйти",r.error||"",true);S.nick=r.nick;renderAccount();await renderProfile();toast("Выход выполнен","Теперь выбран локальный offline-профиль.");};
   $("#tagGear").onclick = () => setView("accounts");
-  $("#accountBtn").onclick = () => { setView("settings"); $("#nickInput").focus(); $("#nickInput").select(); };
+  // accountBtn is wired above to the login/account gate; do not overwrite it here.
   $("#btnMin").onclick = () => api.minimize(); $("#btnClose").onclick = () => api.close();
   ["#btnFolder", "#btnFolder2", "#btnFolder3"].forEach(s => $(s).onclick = () => api.open_folder());
 
@@ -561,7 +592,7 @@ async function start(a) {
   const copyBorshCode=async()=>{const r=api.friend_code?await api.friend_code():{ok:false};if(!r.ok)return toast("Код недоступен",r.error||"Войди в аккаунт",true);try{await navigator.clipboard.writeText(r.code);toast("Код скопирован",r.code);}catch(e){const t=document.createElement("textarea");t.value=r.code;document.body.appendChild(t);t.select();const ok=document.execCommand("copy");t.remove();toast(ok?"Код скопирован":"Не удалось скопировать",ok?r.code:"Скопируй код вручную.",!ok);}};
   $("#btnFriendCodeCopy").onclick=copyBorshCode;
   $("#borshCopyCode").onclick=copyBorshCode;
-  $("#borshLogout").onclick=async()=>{const r=await api.logout_account();if(!r.ok)return toast("Не удалось выйти",r.error||"",true);$("#accountGate").hidden=false;$("#gatePassword").value="";$("#gateError").textContent="";};
+  $("#borshLogout").onclick=async()=>{const r=await api.logout_account();if(!r.ok)return toast("Не удалось выйти",r.error||"",true);S=await api.init();renderAccount();await renderProfile();toast("Выход выполнен","Для следующего запуска потребуется снова войти в Borsh.");};
   $("#accountChangePassword").onclick=async()=>{const current=$("#accountCurrentPassword").value,newPassword=$("#accountNewPassword").value;const r=await api.change_account_password(current,newPassword);if(!r.ok)return toast("Не удалось сменить пароль",r.error||"",true);$("#accountCurrentPassword").value="";$("#accountNewPassword").value="";toast("Пароль обновлён","Новый хэш сохранён локально.");};
   $$(".friend-tab").forEach(b=>b.onclick=()=>{$$(".friend-tab").forEach(x=>x.classList.toggle("active",x===b));if(b.dataset.friendTab==="friends"){renderFriends();}else{$("#friendList").innerHTML=`<div class="friends-empty"><div class="empty-icon">✦</div><b>${b.dataset.friendTab==="incoming"?"Входящих заявок нет":"Отправленных заявок нет"}</b><span>Заявки пока не доставляются через сервер. Обменяйтесь кодами Borsh напрямую.</span></div>`;}});
   $("#killSelect").onclick = async () => {
@@ -595,6 +626,15 @@ async function start(a) {
 
   $("#playBtn").onclick = async () => {
     if (busy) return;
+    const authStatus = await api.account_status();
+    S.account_status = authStatus;
+    if (!authStatus || !authStatus.authenticated) {
+      renderAccount();
+      await openAccountGate();
+      toast("Нужен аккаунт Borsh", "Войди в аккаунт, чтобы запустить игру.", true);
+      return;
+    }
+    renderAccount();
     busy = true; setPlay("busy", "Подготовка…", 2);
     const r = await api.launch();
     if (!r.ok) { busy = false; setPlay("idle"); toast("Не удалось запустить", r.error || "", true); }

@@ -4,7 +4,7 @@
 
 | Система из референса | Реализация BorshVisual | Статус |
 |---|---|---|
-| Login prompt / account state | Экран «Войти / Зарегистрироваться», одноразовый код покупки, Borsh Account API | Реализовано; требуется развернуть API |
+| Login prompt / account state | В лаунчере — только вход; регистрация с ключом покупки — на сайте, Borsh Account API | Launcher v24.3 login-only UI; website UI ещё нужно опубликовать |
 | Profile cache / cosmetics account | Профиль, игровой ник, код друга, короткоживущий game token | Реализовано |
 | Cosmetics renderer | Собственные ауры, крылья, China Hat, halo, orbit, питомцы | Частично; зависит от визуальных переключателей |
 | Cosmetic networking / tab presence | Presence API для Borsh игроков на том же Minecraft-сервере | Реализовано частично |

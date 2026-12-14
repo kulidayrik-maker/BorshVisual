@@ -25,10 +25,10 @@ def main() -> int:
         print("Ошибка: диапазон — 1–500.")
         return 2
 
-    launcher_url = input("Ссылка на скачивание лаунчера (обязательно): ").strip()
+    account_site_url = input("Ссылка на сайт BorshVisual / личный кабинет (обязательно): ").strip().rstrip("/")
     guide_url = input("Ссылка на инструкцию (обязательно): ").strip()
-    if not launcher_url.startswith("https://") or not guide_url.startswith("https://"):
-        print("Ошибка: укажи настоящие HTTPS-ссылки на лаунчер и инструкцию.")
+    if not account_site_url.startswith("https://") or not guide_url.startswith("https://"):
+        print("Ошибка: укажи настоящие HTTPS-ссылки на сайт аккаунтов и инструкцию.")
         return 2
     admin_key = getpass.getpass("BORSH_ADMIN_KEY из панели хостинга (ввод скрыт): ").strip()
     if not admin_key:
@@ -39,10 +39,9 @@ def main() -> int:
     # FunPay syntax: one physical line per product; literal backslash-n separates lines inside a product.
     rows = [
         f"Код активации BorshVisual: {code}\\n"
-        f"Сервер аккаунтов: {server}\\n"
-        f"Скачать лаунчер: {launcher_url}\\n"
-        f"Инструкция по установке: {guide_url}\\n"
-        "Открой BorshLauncher.exe → Зарегистрироваться → вставь URL сервера аккаунтов и код → придумай логин и пароль.\\n"
+        f"Сайт BorshVisual / личный кабинет: {account_site_url}\\n"
+        f"Инструкция: {guide_url}\\n"
+        "Открой сайт → активируй одноразовый ключ → создай аккаунт с логином и паролем → скачай лаунчер в личном кабинете → войди в лаунчер.\\n"
         "Код одноразовый — не передавай его другим."
         for code in codes
     ]

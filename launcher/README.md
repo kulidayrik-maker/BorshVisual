@@ -1,44 +1,20 @@
-# BorshVisual Launcher — Minecraft 1.21.4 / Fabric
+# Borsh Launcher v24.3
 
-BorshVisual Launcher — отдельный Windows-лаунчер проекта BorshVisual. Он управляет Borsh-аккаунтом, игровыми никами, Minecraft/Fabric инсталляцией, встроенным модом и настройками.
+## Account flow
 
-## Установка и запуск
+- The launcher has **login only**: username + password. It contains no registration form and no activation-code field.
+- The normal home screen remains visible when signed out. The user is prompted to sign in only when they click Play or the account button.
+- Starting Minecraft is blocked unless `/v1/me` confirms a valid Borsh session.
+- Account registration happens on the Borsh website after a one-time purchase key has been activated. The website calls the account API `POST /v1/register`; the launcher does not.
+- The login dialog has a collapsed one-time connection section for the API URL and account website URL.
 
-- Готовый комплект Windows публикуется GitHub Actions как **`BorshVisual-Windows-Complete`**. Внутри лаунчер и JAR из одного запуска workflow.
-- Не смешивай EXE и JAR из разных запусков Actions.
-- Для сборки исходников установи Python 3.12 и выполни `pip install -r launcher/requirements.txt`, затем `python launcher/borsh_launcher.py` из корня репозитория.
-- Лаунчер устанавливает соответствующий BorshVisual JAR в отдельную инсталляцию `.minecraft/borsh`, чтобы не смешивать моды с другими лаунчерами.
+## Configure endpoints
 
-## Аккаунты и регистрация
+Set GitHub repository variables before building the Windows launcher:
 
-При первом запуске открывается экран **«Войти / Зарегистрироваться»**. Укажи HTTPS URL развернутого Borsh Account API.
+- `BORSH_API_URL` — the deployed Cloudflare Worker HTTPS origin (`https://...workers.dev`).
+- `BORSH_ACCOUNT_WEB_URL` — the public account website URL (when the website is deployed).
 
-- Вход: логин и пароль существующего Borsh аккаунта.
-- Регистрация: логин, пароль и одноразовый код покупки.
-- После покупки FunPay выдаёт покупателю индивидуальный код; он активирует только одну регистрацию.
-- Пользователи создают собственные аккаунты и игровые ник-профили. Пароли не должны храниться в репозитории.
+The GitHub workflow writes these values into `launcher/build_config.json` and bundles that file into the EXE. For local development, set the same environment variables or enter the addresses once in the collapsed launcher connection settings.
 
-API необходимо развернуть отдельно — смотри `AUTH-SERVER-SETUP.md`. Без опубликованного API и корректного URL вход/регистрация через интернет недоступны. Конфигурация Render использует постоянный диск и тариф, который может быть платным; проверь условия и согласуй расходы с владельцем/родителем до развёртывания.
-
-## Сетевые друзья и косметика
-
-В профиле есть персональный код друга `BV-XXXX-XXXX-XXXX`. Добавление кода создаёт взаимную дружбу. Для Presence, общих косметических данных и анимаций игроки должны использовать один Account API и находиться на одном Minecraft-сервере с совместимым BorshVisual. Подробности и диагностика — `FRIENDS-SETUP.md`.
-
-## FunPay auto-delivery
-
-После развёртывания API запусти `issue_funpay_codes.bat` в Windows, укажи HTTPS URL, число кодов, ссылки на лаунчер/инструкцию и скрыто введи `BORSH_ADMIN_KEY`. Скрипт создаст `funpay-delivery-items.txt`: одна физическая строка — один товар, внутренние переносы в строке записаны как буквальные `\n`. Вставь содержимое в FunPay → «Автоматична видача». Не публикуй этот файл и Admin Key.
-
-## Локальные данные и безопасность
-
-- Конфигурация лаунчера: `%APPDATA%\BorshLauncher`.
-- На Windows основной Borsh account token шифруется через DPAPI.
-- Перед запуском Minecraft лаунчер выпускает ограниченный game token на 12 часов; только он передаётся моду для friends/presence.
-- Не отправляй продавцам, друзьям или в публичные логи пароли, access tokens, `BORSH_ADMIN_KEY` или `borshvisual-account.json`.
-- Minecraft-сервер с `online-mode=true` всё равно требует настоящую Microsoft/Xbox-авторизацию Minecraft Java Edition. Borsh account не заменяет лицензию Minecraft.
-
-## Диагностика
-
-- Ошибка входа: проверь HTTPS URL API и `/health`.
-- Код регистрации не принимается: убедись, что код выдан твоим API и ещё не использован.
-- Сессия игры истекла: выйди и снова войди в лаунчер, затем перезапусти Minecraft.
-- Не видишь косметику друга: проверь общий API URL, одну версию мода, одинаковый Minecraft-сервер и то, что оба клиента онлайн.
+The `BORSH_ADMIN_KEY` secret is never bundled into the launcher.

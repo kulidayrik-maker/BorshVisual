@@ -40,3 +40,10 @@
 - `BORSH_ADMIN_KEY` нужен только для выпуска FunPay-кодов и должен храниться как Cloudflare Secret.
 - После deploy укажи публичный Worker URL в поле «Сервер аккаунтов» лаунчера.
 - Перед настоящими продажами проверь регистрацию тестовым кодом и вход с чистого компьютера.
+
+
+## Сайт и загрузка лаунчера (v24.4)
+
+Папка `site/` публикуется отдельным проектом Cloudflare Pages (Build output directory `site`, Build command пустой). Перед публикацией настрой `site/config.js`: адрес Worker и собственную ссылку продавца FunPay.
+
+Для защищённой выдачи файла создай приватный R2 bucket `borshvisual-downloads`, загрузи в него `BorshVisual-Windows-Complete.zip` из успешного Windows release и добавь к Worker R2 binding `LAUNCHERS`. Не включай публичный доступ к бакету. API `GET /v1/download` проверяет лицензию пользователя в D1 перед выдачей файла.

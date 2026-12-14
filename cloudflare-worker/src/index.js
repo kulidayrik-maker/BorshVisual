@@ -25,6 +25,7 @@ function json(data, status = 200, extraHeaders = {}) {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Admin-Key",
+      "Access-Control-Expose-Headers": "Content-Disposition",
       ...extraHeaders
     }
   });
@@ -126,6 +127,7 @@ export default {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Admin-Key",
+      "Access-Control-Expose-Headers": "Content-Disposition",
       "Access-Control-Max-Age": "86400"
     }});
     if (!env.DB) return responseError("D1 binding DB is not configured", 500);
@@ -140,7 +142,28 @@ export default {
         const user = await authUser(request, env.DB);
         if (path === "/v1/me") {
           if (!user || user.token_scope !== "account") return responseError("Сессия аккаунта истекла. Войди снова.", 401);
-          return json({ ok: true, user: publicUser(user) });
+          const license = await env.DB.prepare("SELECT COUNT(*) AS total FROM licenses WHERE used_by=?").bind(user.id).first();
+          const licenseCount = Number(license?.total || 0);
+          return json({ ok: true, user: publicUser(user), license: { active: licenseCount > 0, count: licenseCount } });
+        }
+        if (path === "/v1/download") {
+          if (!user || user.token_scope !== "account") return responseError("Войди в аккаунт BorshVisual", 401);
+          const license = await env.DB.prepare("SELECT 1 AS yes FROM licenses WHERE used_by=? LIMIT 1").bind(user.id).first();
+          if (!license) return responseError("Для скачивания нужна активная лицензия. Получи ключ на FunPay и активируй его в аккаунте.", 403);
+          if (!env.LAUNCHERS) return responseError("Хранилище загрузок ещё не подключено. Попробуй позже.", 503);
+          const objectKey = String(env.LAUNCHER_OBJECT_KEY || "BorshVisual-Windows-Complete.zip");
+          const object = await env.LAUNCHERS.get(objectKey);
+          if (!object) return responseError("Файл лаунчера пока не загружен. Попробуй позже.", 404);
+          const headers = new Headers();
+          object.writeHttpMetadata(headers);
+          headers.set("Content-Type", "application/zip");
+          headers.set("Content-Disposition", 'attachment; filename="BorshVisual-Windows-Complete.zip"');
+          headers.set("Cache-Control", "private, no-store");
+          headers.set("Access-Control-Allow-Origin", "*");
+          headers.set("Access-Control-Expose-Headers", "Content-Disposition");
+          if (object.size) headers.set("Content-Length", String(object.size));
+          if (object.httpEtag) headers.set("ETag", object.httpEtag);
+          return new Response(object.body, { status: 200, headers });
         }
         if (path === "/v1/friends") {
           if (!user) return responseError("Требуется вход", 401);
@@ -229,6 +252,17 @@ export default {
         }
         const user = await authUser(request, env.DB);
         if (!user) return responseError("Требуется вход в аккаунт Borsh", 401);
+        if (path === "/v1/activate") {
+          if (user.token_scope !== "account") return responseError("Для активации войди в аккаунт сайта", 403);
+          const code = String(data.license_code || data.code || "").trim().toUpperCase();
+          if (!CODE_RE.test(code)) return responseError("Введи корректный код активации из FunPay");
+          const licenseHash = await sha256(code);
+          const claimed = await env.DB.prepare("UPDATE licenses SET used_by=?, used_at=? WHERE code_hash=? AND used_by IS NULL")
+            .bind(user.id, nowSec(), licenseHash).run();
+          if ((claimed.meta?.changes || 0) !== 1) return responseError("Код неверный или уже использован", 403);
+          const license = await env.DB.prepare("SELECT COUNT(*) AS total FROM licenses WHERE used_by=?").bind(user.id).first();
+          return json({ ok: true, license: { active: true, count: Number(license?.total || 1) } });
+        }
         if (path === "/v1/game-token") {
           if (user.token_scope !== "account") return responseError("Требуется полная сессия лаунчера", 403);
           const gameToken = await issueSession(env.DB, user.id, "game", GAME_TOKEN_TTL);

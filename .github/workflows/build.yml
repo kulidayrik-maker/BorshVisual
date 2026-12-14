@@ -46,6 +46,9 @@ jobs:
     name: Package Windows launcher
     needs: mod
     runs-on: windows-latest
+    env:
+      BORSH_API_URL: ${{ vars.BORSH_API_URL }}
+      BORSH_ACCOUNT_WEB_URL: ${{ vars.BORSH_ACCOUNT_WEB_URL }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -64,10 +67,16 @@ jobs:
       - name: Install launcher dependencies
         run: pip install -r launcher/requirements.txt pyinstaller==6.11.1
 
+      - name: Write launcher endpoint configuration
+        shell: pwsh
+        run: |
+          $cfg = @{ api_url = "$env:BORSH_API_URL"; account_site_url = "$env:BORSH_ACCOUNT_WEB_URL" } | ConvertTo-Json
+          Set-Content -Path launcher/build_config.json -Value $cfg -Encoding utf8
+
       - name: Package Borsh Launcher
         run: >-
           pyinstaller --onefile --noconsole --name BorshLauncher
-          --add-data "launcher/web;web" --add-data "launcher/mod;mod"
+          --add-data "launcher/build_config.json;." --add-data "launcher/web;web" --add-data "launcher/mod;mod"
           --collect-all webview --collect-all pythonnet --collect-all clr_loader
           --hidden-import clr --hidden-import minecraft_launcher_lib.microsoft_account launcher/borsh_launcher.py
 
@@ -85,9 +94,9 @@ jobs:
           Copy-Item dist/BorshLauncher.exe release/BorshLauncher.exe
           Copy-Item launcher/mod/*.jar release/mod/
           @'
-          BorshVisual v24.1.2 Red & White Windows bundle
+          BorshVisual v24.3 Red & White Windows bundle
           Use this BorshLauncher.exe only with the mod JAR from this same package.
-          The launcher embeds the matching mod JAR and installs it into .minecraft/borsh/mods on launch.
+          The launcher embeds the matching mod JAR and installs it into .minecraft/borsh/mods on launch. Borsh account login is required to play; registration is on the website after activation.
           Do not combine the EXE and mod JAR from different GitHub Actions runs.
           '@ | Set-Content release/README.txt -Encoding UTF8
           Compress-Archive -Path release/* -DestinationPath BorshVisual-Windows-Complete.zip -Force
