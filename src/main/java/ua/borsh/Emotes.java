@@ -31,6 +31,10 @@ public class Emotes {
     public record RemoteStyle(int aura, int wings, boolean auraEnabled, boolean wingsEnabled,
                               boolean hat, boolean headHalo, boolean halo, boolean orbit) {}
     private static final Map<UUID, RemoteStyle> styles = new HashMap<>();
+    // Friend list published by each online client. A one-way local add is enough:
+    // if A adds B, B can see A's cosmetics without having to add A back.
+    private static final Map<UUID, Set<String>> sharedFriendLists = new HashMap<>();
+    private record PendingAnim(UUID playerId, int type) {}
     private static int lastAnimType = -1;
     private static long lastAnimStamp = System.currentTimeMillis();
     static { loadSyncConfig(); }
@@ -112,6 +116,21 @@ public class Emotes {
     public static String syncStatus() { return syncStatus; }
     public static boolean configured() { return !URL.isEmpty() && !API_KEY.isEmpty(); }
 
+    /** Called whenever the local list changes so the updated list is published on the next client tick. */
+    public static void friendsChanged() { nextBeat = 0; }
+
+    private static String normalizeNick(String name) {
+        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean isFriend(UUID id, String name) {
+        if (Friends.has(name)) return true;
+        var mc = MinecraftClient.getInstance();
+        if (id == null || mc.player == null || name == null) return false;
+        String myName = normalizeNick(mc.player.getName().getString());
+        return !myName.isEmpty() && sharedFriendLists.getOrDefault(id, Set.of()).contains(myName);
+    }
+
     private static String base(MinecraftClient mc) {
         var server = mc.getCurrentServerEntry();
         if (!configured() || server == null) return null;
@@ -139,7 +158,17 @@ public class Emotes {
             synchronized (Emotes.class) {
                 authBusy = false;
                 if (err != null || res == null || res.statusCode() < 200 || res.statusCode() >= 300) {
-                    syncStatus = "Firebase auth error";
+                    String detail = "";
+                    try {
+                        JsonObject error = JsonParser.parseString(res == null ? "{}" : res.body()).getAsJsonObject();
+                        JsonObject inner = error.has("error") && error.get("error").isJsonObject()
+                            ? error.getAsJsonObject("error") : error;
+                        detail = inner.has("message") ? inner.get("message").getAsString() : "";
+                    } catch (Exception ignored) {}
+                    if (detail.contains("OPERATION_NOT_ALLOWED")) syncStatus = "В Firebase включи Anonymous Authentication";
+                    else if (detail.contains("API_KEY_INVALID")) syncStatus = "Неверный Firebase Web API key";
+                    else if (detail.contains("PROJECT_NOT_FOUND")) syncStatus = "Firebase project не найден";
+                    else syncStatus = "Firebase Auth error" + (detail.isEmpty() ? "" : ": " + detail);
                     if (refresh) { refreshToken = ""; idToken = ""; tokenExpiresAt = 0; }
                     return;
                 }
@@ -217,6 +246,11 @@ public class Emotes {
         o.addProperty("headHalo", Config.ON[58]);
         o.addProperty("halo", Config.ON[70]);
         o.addProperty("orbit", Config.ON[71]);
+        // Publish the local friend list alongside presence. This makes visibility one-way:
+        // when I add a player, that player can see my cosmetics even before adding me back.
+        JsonArray friendNames = new JsonArray();
+        for (String friend : Friends.names()) friendNames.add(normalizeNick(friend));
+        o.add("f", friendNames);
         o.addProperty("e", lastAnimType);
         o.addProperty("t", lastAnimStamp);
         o.add("h", sv);
@@ -229,7 +263,7 @@ public class Emotes {
     private static boolean visible(PlayerEntity p) {
         var me = MinecraftClient.getInstance().player;
         if (me != null && p.getUuid().equals(me.getUuid())) return true;
-        return users.containsKey(p.getUuid()) && Friends.has(p.getName().getString());
+        return users.containsKey(p.getUuid()) && isFriend(p.getUuid(), p.getName().getString());
     }
 
     /** Анимация, которую надо показать на этом игроке прямо сейчас (или null). Зовётся из рендера. */
@@ -250,7 +284,7 @@ public class Emotes {
         List<String> out = new ArrayList<>();
         for (UUID id : users.keySet()) {
             String n = realName(mc, id);
-            if (n != null && !Friends.has(n) && !(mc.player != null && id.equals(mc.player.getUuid()))) out.add(n);
+            if (n != null && !isFriend(id, n) && !(mc.player != null && id.equals(mc.player.getUuid()))) out.add(n);
         }
         Collections.sort(out, String.CASE_INSENSITIVE_ORDER);
         return out;
@@ -271,6 +305,7 @@ public class Emotes {
         busy = false;
         nextBeat = nextPoll = 0;
         users.clear(); pets.clear(); cosmetics.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
+        sharedFriendLists.clear();
         active.keySet().removeIf(id -> !id.equals(self));
         styles.clear();
     }
@@ -352,6 +387,8 @@ public class Emotes {
         Map<UUID, Integer> alivePets = new HashMap<>();
         Map<UUID, Integer> aliveCosmetics = new HashMap<>();
         Map<UUID, RemoteStyle> aliveStyles = new HashMap<>();
+        Map<UUID, Set<String>> aliveFriendLists = new HashMap<>();
+        List<PendingAnim> pendingAnimations = new ArrayList<>();
         try {
             JsonElement root = JsonParser.parseString(body);
             if (root.isJsonObject()) for (var en : root.getAsJsonObject().entrySet()) {
@@ -360,19 +397,32 @@ public class Emotes {
                 try { id = UUID.fromString(en.getKey()); } catch (IllegalArgumentException ex) { continue; }
                 JsonObject o = en.getValue().getAsJsonObject();
                 if (!o.has("h")) continue;
-                // «в сети» = пульс (h) менялся за последние 35 секунд; часы разных компьютеров не сравниваем
+                // Presence expires only after the server timestamp heartbeat stops changing.
                 long h = o.get("h").getAsLong();
                 Long old = lastBeat.put(id, h);
-                if (old == null || old != h) lastChange.put(id, now);
-                boolean alive = now - lastChange.get(id) <= ALIVE_MS;
+                if (old == null || old.longValue() != h) lastChange.put(id, now);
+                boolean alive = now - lastChange.getOrDefault(id, 0L) <= ALIVE_MS;
 
-                Long prevT = null;
-                long t = 0;
-                if (o.has("t") && o.has("e")) { t = o.get("t").getAsLong(); prevT = seenT.put(id, t); }
+                Long previousAnimationStamp = null;
+                long animationStamp = 0;
+                if (o.has("t") && o.has("e")) {
+                    animationStamp = o.get("t").getAsLong();
+                    previousAnimationStamp = seenT.put(id, animationStamp);
+                }
                 if (!alive || id.equals(self)) continue;
                 aliveUsers.put(id, o.has("n") ? o.get("n").getAsString() : "");
                 alivePets.put(id, o.has("p") ? o.get("p").getAsInt() : 0);
                 aliveCosmetics.put(id, o.has("c") ? Math.max(0, Math.min(5, o.get("c").getAsInt())) : 0);
+                Set<String> remoteFriendNames = new HashSet<>();
+                if (o.has("f") && o.get("f").isJsonArray()) {
+                    for (JsonElement friend : o.getAsJsonArray("f")) {
+                        if (friend.isJsonPrimitive() && friend.getAsJsonPrimitive().isString()) {
+                            String normalized = normalizeNick(friend.getAsString());
+                            if (Friends.NICK.matcher(normalized).matches()) remoteFriendNames.add(normalized);
+                        }
+                    }
+                }
+                aliveFriendLists.put(id, remoteFriendNames);
                 aliveStyles.put(id, new RemoteStyle(
                     o.has("a") ? Math.floorMod(o.get("a").getAsInt(), Cosmetics.AURAS.length) : 0,
                     o.has("w") ? Math.floorMod(o.get("w").getAsInt(), Cosmetics.WINGS.length) : 0,
@@ -383,33 +433,47 @@ public class Emotes {
                     o.has("halo") && o.get("halo").getAsBoolean(),
                     o.has("orbit") && o.get("orbit").getAsBoolean()));
 
-                if (!first && o.has("e") && (prevT == null || prevT != t)) {
-                    var pl = mc.world.getPlayerByUuid(id);
-                    int type = o.get("e").getAsInt();
-                    if (pl == null || !Friends.has(pl.getName().getString())) continue;      // анимации видят только друзья
-                    if (type >= 0 && type < NAMES.length) {
-                        active.put(id, new Anim(type));
-                        Hud.notify("Друг начал анимацию", pl.getName().getString() + " — " + NAMES[type]);
-                    } else { var a = active.get(id); if (a != null && a.stop == 0) a.stop = now; }
-                }
+                if (!first && o.has("e") && (previousAnimationStamp == null || previousAnimationStamp.longValue() != animationStamp))
+                    pendingAnimations.add(new PendingAnim(id, o.get("e").getAsInt()));
             }
+
+            // Install the received friend lists before deciding which remote animation/cosmetics are visible.
+            sharedFriendLists.clear();
+            sharedFriendLists.putAll(aliveFriendLists);
+
             if (!first) {
                 for (var entry : aliveUsers.entrySet()) {
-                    if (Friends.has(entry.getValue()) && !users.containsKey(entry.getKey()))
+                    if (isFriend(entry.getKey(), entry.getValue()) && !users.containsKey(entry.getKey()))
                         Hud.notify("Друг в сети", entry.getValue() + " подключился к Borsh Visual");
                 }
                 for (var entry : users.entrySet()) {
-                    if (Friends.has(entry.getValue()) && !aliveUsers.containsKey(entry.getKey()))
+                    if (isFriend(entry.getKey(), entry.getValue()) && !aliveUsers.containsKey(entry.getKey()))
                         Hud.notify("Друг вышел", entry.getValue() + " больше не в сети");
                 }
             }
+
             first = false;
             users.clear(); users.putAll(aliveUsers);
             pets.clear(); pets.putAll(alivePets);
             cosmetics.clear(); cosmetics.putAll(aliveCosmetics);
             styles.clear(); styles.putAll(aliveStyles);
+
+            for (PendingAnim event : pendingAnimations) {
+                var pl = mc.world.getPlayerByUuid(event.playerId());
+                if (pl == null || !visible(pl)) continue;
+                if (event.type() >= 0 && event.type() < NAMES.length) {
+                    active.put(event.playerId(), new Anim(event.type()));
+                    Hud.notify("Друг начал анимацию", pl.getName().getString() + " — " + NAMES[event.type()]);
+                } else {
+                    var animation = active.get(event.playerId());
+                    if (animation != null && animation.stop == 0) animation.stop = now;
+                }
+            }
             active.keySet().removeIf(id -> !id.equals(self) && !users.containsKey(id));
-        } catch (RuntimeException ex) { ex.printStackTrace(); }
+        } catch (RuntimeException ex) {
+            syncStatus = "Ошибка данных друзей Firebase";
+            ex.printStackTrace();
+        }
     }
 
     // ── украшения вокруг танца ──

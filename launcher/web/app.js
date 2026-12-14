@@ -46,11 +46,16 @@ const mock = (() => {
   const st = { nick: "Borsh", pet: 1, cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
   const ok = v => new Promise(r => setTimeout(() => r(v), 60));
   return {
-    init: () => ok({ ...st, version: "1.5.0", skin: window.DEFAULT_SKIN, model: "auto-detect",
+    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "1.8.1-v23.4", skin: window.DEFAULT_SKIN, model: "auto-detect",
       mc_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft", inst_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft\\borsh", mc_found: true,
-      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.5.0" }),
+      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.7.5-v23.4", installed_mod_version: "1.7.5-v23.4", mod_needs_update: false }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
+    account_status: () => ok({required:false,authenticated:true,username:"Demo"}),
+    login_account: () => ok({ok:false,error:"Вход доступен только в установленном лаунчере."}),
+    logout_account: () => ok({ok:true}),
+    change_account_password: () => ok({ok:false,error:"Смена пароля доступна только в установленном лаунчере."}),
+    friend_code: () => ok({ok:false,error:"Код доступен только в установленном лаунчере."}),
     profiles: () => ok({ok:true,profiles:[{nick:st.nick,active:true,type:"Offline",profile_type:"offline"}]}),
     microsoft_auth_status: () => ok({configured:false,signed_in:false,active:false,name:"",client_id:"",type:"Offline"}),
     set_microsoft_client_id: () => ok({ok:false,error:"Microsoft OAuth доступен только в установленном приложении."}),
@@ -162,16 +167,18 @@ function renderKillEffects() {
 
 function renderCards() {
   const i = S.installed, row = $("#cardRow");
+  const modTitle = S.mod_version ? `Borsh Visual ${S.mod_version}` : "Borsh Visual";
+  const modState = !S.mod_found ? "В комплекте лаунчера мод не найден" : S.mod_needs_update ? `Обновится при запуске · сейчас ${S.installed_mod_version || "не установлен"}` : `Установлено · SHA ${S.mod_sha256 || "OK"}`;
   const cards = [
     ["cube", `Minecraft ${S.mc_version}`, i.mc],
     ["spark", `Fabric ${S.fabric_version}`, i.fabric],
     ["download", `Fabric API ${S.fabric_api.split("+")[0]}`, i.fabricapi],
-    ["logo", "Borsh Visual", i.mod, !S.mod_found],
+    ["logo", modTitle, i.mod, !S.mod_found, modState],
   ];
-  row.innerHTML = cards.map(([ic, name, ok, bad]) => `
+  row.innerHTML = cards.map(([ic, name, ok, bad, detail]) => `
     <div class="mc ${bad ? "bad" : ok ? "ok" : ""}">
       <div class="ico"><i data-i="${ic}"></i></div>
-      <div class="tx"><b>${name}</b><small><span class="dot"></span>${bad ? "Мод не найден" : ok ? "Установлено" : "Будет скачано"}</small></div>
+      <div class="tx"><b>${name}</b><small><span class="dot"></span>${detail || (bad ? "Мод не найден" : ok ? "Установлено" : "Будет скачано")}</small></div>
     </div>`).join("");
   paintIcons(row);
 }
@@ -239,6 +246,11 @@ function updateCatalogPreview() {
   $("#catalogApply").onclick=async()=>{S.cosmetic=item.id;await api.set_cosmetic(item.id);renderCosmetics();renderCatalog();toast("Косметика применена",item.name);};
 }
 async function renderProfile() {
+  const borshAuth=api.account_status?await api.account_status():{authenticated:false,username:""};
+  const borshName=$("#borshAccountName"), borshCode=$("#borshAccountToken");
+  if(borshName)borshName.textContent=borshAuth.authenticated?borshAuth.username:"Не выполнен вход";
+  const tokenResult=api.friend_code?await api.friend_code():{ok:false};
+  if(borshCode)borshCode.textContent=tokenResult.ok?tokenResult.code:"Войди, чтобы получить код друга";
   const n=S.nick||"Player";
   $("#profileNick").textContent=n;
   $("#profileNickInput").value=n;
@@ -377,6 +389,9 @@ function renderFriends() {
 let friends = [];
 async function refreshFriends() {
   if (!api || typeof api.friends !== "function") return;
+  const codeResult=api.friend_code?await api.friend_code():{ok:false};
+  const codeEl=$("#friendCodeValue");
+  if(codeEl)codeEl.textContent=codeResult.ok?codeResult.code:"Сначала войди в аккаунт Borsh";
   const result = await api.friends();
   if (!result.ok) return toast("Список друзей недоступен", result.error || "", true);
   friends = Array.isArray(result.friends) ? result.friends : [];
@@ -410,13 +425,33 @@ window.onLaunchEvent = async e => {
 };
 
 async function refreshStatus() {
-  const r = await api.status(); S.installed = r.installed; S.mod_found = r.mod_found !== false; renderCards();
+  const r = await api.status(); S.installed = r.installed; S.mod_found = r.mod_found !== false;
+  for (const key of ["mod_version", "installed_mod_version", "mod_needs_update", "mod_duplicate_files", "mod_sha256"]) if (key in r) S[key] = r[key];
+  renderCards();
 }
 
 /* ───────── старт ───────── */
 async function start(a) {
   api = a; paintIcons();
   S = await api.init();
+  const gate=$("#accountGate");
+  const gateAccount=$("#gateAccountName");
+  $$("[data-gate-account]").forEach(btn=>btn.onclick=()=>{$$("[data-gate-account]").forEach(x=>x.classList.toggle("active",x===btn));gateAccount.value=btn.dataset.gateAccount;$("#gateError").textContent="";});
+  const submitGate=async()=>{
+    const username=gateAccount.value, password=$("#gatePassword").value;
+    $("#gateError").textContent="";$("#gateLogin").disabled=true;$("#gateLogin").textContent="Проверка…";
+    const result=await api.login_account(username,password);
+    $("#gateLogin").disabled=false;$("#gateLogin").textContent="Войти в аккаунт";
+    if(!result||!result.ok){$("#gateError").textContent=(result&&result.error)||"Не удалось войти.";return;}
+    $("#gatePassword").value="";gate.hidden=true;
+    S=await api.init();
+    $("#mcDir").textContent=S.mc_dir+(S.mc_found?"":"  (будет создана)");$("#instDir").textContent=S.inst_dir;
+    renderAccount();await renderProfile();await refreshFriends();
+    toast("Добро пожаловать",`Аккаунт ${result.username} открыт.`);
+  };
+  $("#gateLogin").onclick=submitGate;
+  $("#gatePassword").onkeydown=e=>{if(e.key==="Enter")submitGate();};
+  if(S.account_status&&S.account_status.required&&!S.account_status.authenticated){gate.hidden=false;}
   $("#ver").textContent = S.version;
   $("#mcDir").textContent = S.mc_dir + (S.mc_found ? "" : "  (будет создана)");
   $("#instDir").textContent = S.inst_dir;
@@ -442,7 +477,7 @@ async function start(a) {
     const mode=b.dataset.friendTab;
     if(mode==="friends") return renderFriends();
     const title=mode==="incoming"?"Входящие заявки":"Отправленные заявки";
-    $("#friendList").innerHTML=`<div class="friends-empty"><div class="empty-icon">✦</div><b>${title}</b><span>Сетевые заявки появятся после подключения общего сервера друзей.</span></div>`;
+    $("#friendList").innerHTML=`<div class="friends-empty"><div class="empty-icon">✦</div><b>${title}</b><span>Для взаимного добавления обменяйтесь кодами Borsh и добавьте друг друга.</span></div>`;
   });
   $("#cosmeticSearch").oninput = renderCatalog; $("#cosmeticSort").onchange = renderCatalog;
   $$("#cosmeticFilters .filter-pill").forEach(b=>b.onclick=()=>{catalogFilter=b.dataset.filter;$$("#cosmeticFilters .filter-pill").forEach(x=>x.classList.toggle("active",x===b));renderCatalog();});
@@ -493,12 +528,17 @@ async function start(a) {
     if (!result.ok) return toast("Не удалось добавить", result.error || "", true);
     friends = result.friends || friends;
     field.value = "";
-    renderFriends(); toast("Друг добавлен", nick);
+    renderFriends(); toast("Друг добавлен", result.added_nick || nick);
   };
   $("#btnFriendAdd").onclick = addFriend;
   $("#friendNick").onkeydown = e => { if (e.key === "Enter") addFriend(); };
   $("#btnFriendsRefresh").onclick = refreshFriends;
-  $$(".friend-tab").forEach(b=>b.onclick=()=>{$$(".friend-tab").forEach(x=>x.classList.toggle("active",x===b));if(b.dataset.friendTab==="friends"){renderFriends();}else{$("#friendList").innerHTML=`<div class="friends-empty"><div class="empty-icon">✦</div><b>${b.dataset.friendTab==="incoming"?"Входящих заявок нет":"Отправленных заявок нет"}</b><span>Сетевые заявки требуют общего сервера друзей Borsh Visual.</span></div>`;}});
+  const copyBorshCode=async()=>{const r=api.friend_code?await api.friend_code():{ok:false};if(!r.ok)return toast("Код недоступен",r.error||"Войди в аккаунт",true);try{await navigator.clipboard.writeText(r.code);toast("Код скопирован",r.code);}catch(e){const t=document.createElement("textarea");t.value=r.code;document.body.appendChild(t);t.select();const ok=document.execCommand("copy");t.remove();toast(ok?"Код скопирован":"Не удалось скопировать",ok?r.code:"Скопируй код вручную.",!ok);}};
+  $("#btnFriendCodeCopy").onclick=copyBorshCode;
+  $("#borshCopyCode").onclick=copyBorshCode;
+  $("#borshLogout").onclick=async()=>{const r=await api.logout_account();if(!r.ok)return toast("Не удалось выйти",r.error||"",true);$("#accountGate").hidden=false;$("#gatePassword").value="";$("#gateError").textContent="";};
+  $("#accountChangePassword").onclick=async()=>{const current=$("#accountCurrentPassword").value,newPassword=$("#accountNewPassword").value;const r=await api.change_account_password(current,newPassword);if(!r.ok)return toast("Не удалось сменить пароль",r.error||"",true);$("#accountCurrentPassword").value="";$("#accountNewPassword").value="";toast("Пароль обновлён","Новый хэш сохранён локально.");};
+  $$(".friend-tab").forEach(b=>b.onclick=()=>{$$(".friend-tab").forEach(x=>x.classList.toggle("active",x===b));if(b.dataset.friendTab==="friends"){renderFriends();}else{$("#friendList").innerHTML=`<div class="friends-empty"><div class="empty-icon">✦</div><b>${b.dataset.friendTab==="incoming"?"Входящих заявок нет":"Отправленных заявок нет"}</b><span>Заявки пока не доставляются через сервер. Обменяйтесь кодами Borsh напрямую.</span></div>`;}});
   $("#killSelect").onclick = async () => {
     const next = S.kill_effect === "SHAHED" ? "" : "SHAHED";
     await api.set_kill_effect(next); S.kill_effect = next; renderKillEffects();

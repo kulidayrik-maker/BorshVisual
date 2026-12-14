@@ -77,3 +77,24 @@ jobs:
           name: BorshLauncher
           path: dist/BorshLauncher.exe
           if-no-files-found: error
+
+      - name: Create matched Windows release bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release/mod | Out-Null
+          Copy-Item dist/BorshLauncher.exe release/BorshLauncher.exe
+          Copy-Item launcher/mod/*.jar release/mod/
+          @'
+          BorshVisual v23.4 Windows bundle
+          Use this BorshLauncher.exe only with the mod JAR from this same package.
+          The launcher embeds the matching mod JAR and installs it into .minecraft/borsh/mods on launch.
+          Do not combine the EXE and mod JAR from different GitHub Actions runs.
+          '@ | Set-Content release/README.txt -Encoding UTF8
+          Compress-Archive -Path release/* -DestinationPath BorshVisual-Windows-Complete.zip -Force
+
+      - name: Upload matched Windows release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: BorshVisual-Windows-Complete
+          path: BorshVisual-Windows-Complete.zip
+          if-no-files-found: error

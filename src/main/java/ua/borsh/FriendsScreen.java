@@ -100,8 +100,10 @@ public class FriendsScreen extends Screen {
             String hint=!Emotes.configured()?"Настрой синхронизацию выше":client.getCurrentServerEntry()==null?"Зайди на сервер":"Другие игроки не найдены";
             c.drawTextWithShadow(textRenderer,hint,x+172,y+143,0xFF77727F);
         }
-        c.drawCenteredTextWithShadow(textRenderer,"Одинаковая Firebase-база нужна тебе и другу • Esc / Right Shift — закрыть",
-            width/2,y+273,0xFF77747F);
+        String footer = Emotes.configured()
+            ? "Один Firebase + один сервер • второй игрок не обязан добавлять тебя обратно"
+            : "Сначала настрой Firebase по инструкции FRIENDS-SETUP.md";
+        c.drawCenteredTextWithShadow(textRenderer, footer, width/2, y+273, 0xFF77747F);
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
         int x=left(),y=top();

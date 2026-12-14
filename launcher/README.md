@@ -82,3 +82,41 @@ Offline profiles remain available, but cannot authenticate to servers that requi
 
 ### Сохранения одиночных миров
 При запуске лаунчер синхронизирует каталоги `.minecraft/saves` и `.minecraft/borsh/saves`, после закрытия игры переносит более свежие миры обратно. Резервные копии заменяемых миров лежат в `saves/.borsh-backups`.
+
+
+## Borsh Visual — работа друзей и видимость косметики
+
+Внутриигровой список хранится локально в `config/borshfriends.txt`. При подключённой Firebase Realtime Database клиент публикует этот список в heartbeat-поле `f`. Если игрок A добавил игрока B, клиент B увидит в опубликованном списке A свой ник и сможет отображать аксессуары/анимации A. B не обязан добавлять A обратно. Оба игрока должны иметь Borsh Visual, быть на одном Minecraft-сервере и использовать один и тот же Firebase Database URL и Web API key.
+
+В Firebase Console нужно включить **Authentication → Sign-in method → Anonymous** и создать Realtime Database. Для текущего REST-протокола минимальные правила чтения/записи (не использовать эту базу для личных или секретных данных):
+
+```json
+{
+  "rules": {
+    "emotes": {
+      "$room": {
+        ".read": "auth != null",
+        "$player": {
+          ".write": "auth != null"
+        }
+      }
+    }
+  }
+}
+```
+
+`read` должен быть разрешён на уровне `$room`, поскольку клиент читает весь список игроков комнаты одним GET-запросом; запись разрешена отдельно для собственной записи игрока. Firebase API key является публичным идентификатором приложения, а не паролем.
+
+
+## Borsh owner accounts v1.8
+
+See `BORSH-ACCOUNTS-v1.8.md` for the Yarika/Artyra login gate, per-account Minecraft nick profiles, and shareable friend codes. The friend list is local; both players add each other's code for mutual cosmetics. A hosted backend is still required for online friend requests and paid subscription enforcement.
+
+
+## v23.4 — Matched launcher + mod versions
+
+- Launcher reads the real mod id/version from the embedded `fabric.mod.json`, not from the JAR filename.
+- Installation compares SHA-256, not just file size, and replaces the instance JAR atomically.
+- Renamed older JARs with mod id `borshvisual` are moved to `.minecraft/borsh/.borsh-backups/old-mods` so Fabric cannot load two copies. Other mods are untouched.
+- The home screen reports the embedded and installed mod versions and whether the instance needs an update.
+- GitHub Actions now publishes `BorshVisual-Windows-Complete`, a single artifact containing the Windows EXE and the matching JAR from the same workflow run. Always download that artifact for a matched installation; do not combine files from different runs.

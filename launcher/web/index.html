@@ -20,7 +20,7 @@
   <header class="titlebar">
     <div class="brand pywebview-drag-region">
       <span class="logo"><i data-i="logo"></i></span>
-      <b>Borsh Launcher</b><span class="ver" id="ver">1.7.1</span>
+      <b>Borsh Launcher</b><span class="ver" id="ver">1.8.0</span>
     </div>
     <div class="drag pywebview-drag-region"></div>
     <div class="chip" title="Время в игре"><i data-i="clock"></i><span id="playtime">0ч 0м</span></div>
@@ -144,14 +144,19 @@
         <aside class="friends-side-panel">
           <section class="friends-side-card">
             <h3>Добавить друга</h3>
-            <p class="muted">Введи игровой ник Minecraft.</p>
-            <input id="friendNick" maxlength="16" placeholder="Ник или имя игрока" spellcheck="false" autocomplete="off">
-            <button class="btn primary full" id="btnFriendAdd"><i data-i="userPlus"></i>Отправить заявку</button>
+            <p class="muted">Вставь персональный код Borsh друга. Обычный Minecraft-ник тоже можно добавить вручную.</p>
+            <input id="friendNick" maxlength="180" placeholder="Код друга BV1-… или ник Minecraft" spellcheck="false" autocomplete="off">
+            <button class="btn primary full" id="btnFriendAdd"><i data-i="userPlus"></i>Добавить друга</button>
+          </section>
+          <section class="friends-side-card">
+            <h3>Твой код Borsh</h3>
+            <p class="muted">Поделись кодом с другом. Чтобы косметика отображалась взаимно, вы оба должны добавить коды друг друга.</p>
+            <div class="friend-code-box"><code id="friendCodeValue">Войди в аккаунт</code><button class="btn" id="btnFriendCodeCopy" type="button">Копировать</button></div>
           </section>
           <section class="friends-side-card friend-local-card">
             <h3>Твой список друзей</h3>
             <div class="friend-local-count"><span id="friendLocalCount">0</span><small>сохранено локально</small></div>
-            <p class="muted">Список синхронизирован с конфигом Borsh Visual на этом компьютере. Сетевые заявки и общий код друзей пока не подключены.</p>
+            <p class="muted">Список хранится локально в профиле. Для взаимного отображения аксессуаров обменяйтесь кодами и добавьте друг друга.</p>
           </section>
         </aside>
       </div>
@@ -186,7 +191,9 @@
           </div>
         </section>
         <aside class="account-side-panel">
-          <div class="account-side-heading"><h3>Ваши аккаунты</h3><p>Управляйте игровыми профилями в один клик</p></div>
+          <div class="account-side-heading"><h3>Игровые профили</h3><p>Создавай несколько Minecraft-ников внутри своего аккаунта Borsh.</p></div>
+          <div class="borsh-account-card"><span class="eyebrow">BORSH ACCOUNT</span><b id="borshAccountName">Не выполнен вход</b><small id="borshAccountToken">Войди, чтобы получить код друга</small><div class="row"><button class="btn" id="borshCopyCode">Копировать код</button><button class="btn ghost" id="borshLogout">Выйти</button></div></div>
+          <div class="account-security-card"><b>Безопасность аккаунта</b><input type="password" id="accountCurrentPassword" placeholder="Текущий пароль" autocomplete="current-password"><input type="password" id="accountNewPassword" placeholder="Новый пароль (от 10 символов)" autocomplete="new-password"><button class="btn full" id="accountChangePassword">Сменить пароль</button><small>Новый пароль сохранится только на этом компьютере.</small></div>
           <div id="accountProfiles" class="account-profiles"></div>
           <div class="row account-add-row"><input id="newProfileNick" maxlength="16" placeholder="Новый аккаунт"><button class="btn primary" id="addProfileBtn">＋</button></div>
           <div class="account-side-actions"><button class="btn full" id="accountInfoBtn">Информация об аккаунте</button><button class="btn full" id="accountCosmeticsBtn"><i data-i="spark"></i>Изменить косметику</button></div>
@@ -257,6 +264,19 @@
   </main>
 </div>
 
+<div class="account-gate" id="accountGate" hidden>
+  <div class="account-gate-card">
+    <div class="gate-brand"><span class="gate-logo">BV</span><span><b>BORSH VISUAL</b><small>PERSONAL ACCOUNT</small></span></div>
+    <div class="gate-heading"><span class="eyebrow">WELCOME BACK</span><h1>Вход в Borsh</h1><p>Выбери свой аккаунт и введи пароль.</p></div>
+    <div class="gate-account-picks"><button class="gate-account active" data-gate-account="Yarika"><span class="gate-avatar">Y</span><span><b>Yarika</b><small>Владелец аккаунта</small></span><i>✓</i></button><button class="gate-account" data-gate-account="Artyra"><span class="gate-avatar">A</span><span><b>Artyra</b><small>Владелец аккаунта</small></span><i>✓</i></button></div>
+    <input type="hidden" id="gateAccountName" value="Yarika">
+    <label class="gate-label" for="gatePassword">Пароль аккаунта</label>
+    <input class="gate-password" type="password" id="gatePassword" autocomplete="current-password" placeholder="Введи пароль" maxlength="256">
+    <div class="gate-error" id="gateError" role="alert"></div>
+    <button class="btn primary full gate-submit" id="gateLogin">Войти в аккаунт</button>
+    <small class="gate-foot">Это локальный вход в лаунчер. Для настоящей защиты платной лицензии потребуется серверная проверка аккаунта.</small>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 <script src="viewer.js"></script>
 <script src="default_skin.js"></script>

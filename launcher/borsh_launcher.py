@@ -2,20 +2,29 @@
 
 Запуск из исходников:  pip install -r requirements.txt  &&  python borsh_launcher.py
 """
-import base64, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback, webbrowser, http.server, secrets
+import base64, glob, hashlib, hmac, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback, webbrowser, http.server, secrets, zipfile
 import urllib.error, urllib.request, urllib.parse, uuid
 from pathlib import Path
 
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "1.7.5"
+APP_VERSION = "1.8.1-v23.4"
+MOD_BUILD_VERSION = "1.7.5-v23.4"
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
 FABRIC_API_URL = f"https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/{FABRIC_API}/fabric-api-{FABRIC_API}.jar"
 UA = f"BorshLauncher/{APP_VERSION}"
 NICK_RE = re.compile(r"^[A-Za-z0-9_]{3,16}$")
+
+# Built-in Borsh Visual owner accounts. Only salted PBKDF2 verifiers are shipped;
+# plaintext passwords are never written to the repository or launcher config.
+ACCOUNT_PBKDF2_ROUNDS = 600_000
+BUILTIN_ACCOUNTS = {
+    "Yarika": {"salt": "TavMH481ZdayuXsKSzWZLA==", "hash": "fpLHkxsjZYppAKV5mUK4wnRMRJYdyS4ukCT6kQi0rgs="},
+    "Artyra": {"salt": "BfqdyqP/hGwy3ad1Pd3+Ng==", "hash": "r3OGvpTeul0KtNd+Sh9qXMIQ+o3eFUxw7hG+t6NZLdk="},
+}
 
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))      # внутри .exe — распакованные ресурсы
 HERE = Path(__file__).resolve().parent
@@ -77,20 +86,44 @@ def http_get(url: str, timeout=20) -> bytes:
         return r.read()
 
 
+def mod_jar_metadata(path: Path):
+    """Read the real Fabric mod id/version from the packaged JAR."""
+    try:
+        with zipfile.ZipFile(path, "r") as archive:
+            data = json.loads(archive.read("fabric.mod.json").decode("utf-8"))
+        if data.get("id") != "borshvisual":
+            return None
+        return {"id": data.get("id"), "version": str(data.get("version", "unknown"))}
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, UnicodeDecodeError):
+        return None
+
+
+def mod_file_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def find_mod_jar():
-    """Мод кладётся рядом: <exe>/mod/*.jar (CI) или ../build/libs/*.jar (локальная сборка)."""
+    """Find only the Borsh Visual JAR embedded by this launcher's CI build."""
     pats = [BASE / "mod" / "*.jar", HERE / "mod" / "*.jar", HERE.parent / "build" / "libs" / "*.jar"]
     found = []
-    for p in pats:
-        found += [Path(x) for x in glob.glob(str(p)) if "sources" not in x and "-dev" not in x]
-    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+    for pattern in pats:
+        for candidate in glob.glob(str(pattern)):
+            path = Path(candidate)
+            if "sources" not in path.name and "-dev" not in path.name and mod_jar_metadata(path):
+                found.append(path)
+    return max(found, key=lambda path: path.stat().st_mtime) if found else None
 
 
 class Config(dict):
     DEFAULTS = {"nick": "", "pet": 0, "cosmetic": 0, "kill_effect": "", "ram": 0, "playtime": 0, "skin_model": "auto-detect",
                 "premium_name": "", "premium_uuid": "", "profiles": [],
                 "auth_mode": "offline", "microsoft_name": "", "microsoft_uuid": "",
-                "microsoft_refresh_token_enc": "", "microsoft_client_id": os.getenv("BORSH_MS_CLIENT_ID", "")}
+                "microsoft_refresh_token_enc": "", "microsoft_client_id": os.getenv("BORSH_MS_CLIENT_ID", ""),
+                "account_profiles": {}, "account_active_nicks": {}, "account_password_overrides": {}, "last_borsh_account": ""}
 
     def __init__(self):
         super().__init__(self.DEFAULTS)
@@ -149,6 +182,167 @@ class Api:
         self.cfg = Config()
         self._busy = False
         self._lock = threading.Lock()
+        self._account = None
+
+    # ── Borsh owner accounts ──
+    def account_status(self):
+        name = self._account if self._account in BUILTIN_ACCOUNTS else None
+        return {"required": True, "authenticated": bool(name), "username": name or "", "account_count": len(BUILTIN_ACCOUNTS)}
+
+    def _account_password_record(self, username):
+        overrides = self.cfg.get("account_password_overrides")
+        if isinstance(overrides, dict) and isinstance(overrides.get(username), dict):
+            record = overrides[username]
+            if record.get("salt") and record.get("hash"):
+                return record
+        return BUILTIN_ACCOUNTS.get(username)
+
+    def _verify_account_password(self, username, password):
+        record = self._account_password_record(username)
+        if not record or not password or len(str(password)) > 256:
+            return False
+        try:
+            salt = base64.b64decode(record["salt"], validate=True)
+            expected = base64.b64decode(record["hash"], validate=True)
+            actual = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"), salt,
+                                         ACCOUNT_PBKDF2_ROUNDS, dklen=len(expected))
+            return hmac.compare_digest(actual, expected)
+        except Exception as e:
+            log("account verifier error", type(e).__name__)
+            return False
+
+    def change_account_password(self, current_password, new_password):
+        if self._account not in BUILTIN_ACCOUNTS:
+            return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
+        new_password = str(new_password or "")
+        if not self._verify_account_password(self._account, current_password):
+            return {"ok": False, "error": "Текущий пароль неверный."}
+        if len(new_password) < 10 or len(new_password) > 128:
+            return {"ok": False, "error": "Новый пароль должен содержать от 10 до 128 символов."}
+        salt = secrets.token_bytes(16)
+        digest = hashlib.pbkdf2_hmac("sha256", new_password.encode("utf-8"), salt,
+                                     ACCOUNT_PBKDF2_ROUNDS, dklen=32)
+        overrides = self.cfg.get("account_password_overrides")
+        if not isinstance(overrides, dict): overrides = {}
+        overrides[self._account] = {"salt": base64.b64encode(salt).decode("ascii"),
+                                    "hash": base64.b64encode(digest).decode("ascii")}
+        self.cfg["account_password_overrides"] = overrides
+        if not self.cfg.save():
+            return {"ok": False, "error": "Не удалось сохранить новый пароль локально."}
+        log("Borsh account password changed", self._account)
+        return {"ok": True}
+
+    def login_account(self, username, password):
+        username = str(username or "").strip()
+        password = str(password or "")
+        if username not in BUILTIN_ACCOUNTS or not self._verify_account_password(username, password):
+            log("Borsh account login rejected", username)
+            return {"ok": False, "error": "Неверный аккаунт или пароль."}
+        self._account = username
+        mapping = self.cfg.get("account_profiles")
+        if not isinstance(mapping, dict):
+            mapping = {}
+        profiles = mapping.get(username)
+        if not isinstance(profiles, list) or not profiles:
+            profiles = [username]
+        clean, seen = [], set()
+        for profile in profiles:
+            profile = str(profile).strip()
+            if NICK_RE.fullmatch(profile) and profile.casefold() not in seen:
+                clean.append(profile); seen.add(profile.casefold())
+        if not clean:
+            clean = [username]
+        mapping[username] = clean
+        self.cfg["account_profiles"] = mapping
+        active_map = self.cfg.get("account_active_nicks")
+        if not isinstance(active_map, dict): active_map = {}
+        active_nick = str(active_map.get(username, ""))
+        if active_nick.casefold() not in {x.casefold() for x in clean}:
+            active_nick = clean[0]
+        active_map[username] = active_nick
+        self.cfg["account_active_nicks"] = active_map
+        self.cfg["last_borsh_account"] = username
+        self.cfg["profiles"] = clean
+        self.cfg["nick"] = active_nick
+        microsoft_still_active = (self.cfg.get("auth_mode") == "microsoft" and self.microsoft_auth_status()["signed_in"])
+        if not microsoft_still_active:
+            self.cfg["auth_mode"] = "offline"
+        if not self.cfg.save():
+            self._account = None
+            return {"ok": False, "error": "Не удалось сохранить профиль аккаунта."}
+        log("Borsh account login accepted", username)
+        return {"ok": True, "username": username, "nick": self._current_name(), "friend_code": self.friend_code().get("code", "")}
+
+    def logout_account(self):
+        old = self._account or ""
+        self._account = None
+        log("Borsh account logged out", old)
+        return {"ok": True}
+
+    def _active_account_profiles(self):
+        if self._account not in BUILTIN_ACCOUNTS:
+            return list(self.cfg.get("profiles", []))
+        mapping = self.cfg.get("account_profiles")
+        if not isinstance(mapping, dict):
+            mapping = {}
+        profiles = mapping.get(self._account)
+        if not isinstance(profiles, list) or not profiles:
+            profiles = [self._account]
+        clean, seen = [], set()
+        for name in profiles:
+            name = str(name).strip()
+            if NICK_RE.fullmatch(name) and name.casefold() not in seen:
+                clean.append(name); seen.add(name.casefold())
+        if not clean:
+            clean = [self._account]
+        mapping[self._account] = clean
+        self.cfg["account_profiles"] = mapping
+        self.cfg["profiles"] = clean
+        return clean
+
+    def _save_active_account_profiles(self, profiles):
+        clean, seen = [], set()
+        for name in profiles:
+            name = str(name).strip()
+            if NICK_RE.fullmatch(name) and name.casefold() not in seen:
+                clean.append(name); seen.add(name.casefold())
+        if self._account in BUILTIN_ACCOUNTS:
+            mapping = self.cfg.get("account_profiles")
+            if not isinstance(mapping, dict): mapping = {}
+            mapping[self._account] = clean
+            self.cfg["account_profiles"] = mapping
+        self.cfg["profiles"] = clean
+
+    @staticmethod
+    def _decode_friend_code(code):
+        # Base64url payload is case-sensitive; only the checksum is normalized.
+        code = str(code or "").strip()
+        if code[:4].casefold() == "bv1-":
+            code = "BV1-" + code[4:]
+        match = re.fullmatch(r"BV1-([A-Za-z0-9_-]+)-([A-Fa-f0-9]{8})", code)
+        if not match:
+            return None
+        payload, checksum = match.groups()
+        if not hmac.compare_digest(hashlib.sha256(payload.encode("ascii")).hexdigest()[:8].upper(), checksum.upper()):
+            return None
+        try:
+            raw = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+            data = json.loads(raw.decode("utf-8"))
+            account, nick = str(data.get("a", "")), str(data.get("n", ""))
+            if account not in BUILTIN_ACCOUNTS or not NICK_RE.fullmatch(nick):
+                return None
+            return {"account": account, "nick": nick}
+        except Exception:
+            return None
+
+    def friend_code(self):
+        if self._account not in BUILTIN_ACCOUNTS:
+            return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
+        data = {"a": self._account, "n": self._current_name()}
+        raw = json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+        payload = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        checksum = hashlib.sha256(payload.encode("ascii")).hexdigest()[:8].upper()
+        return {"ok": True, "code": f"BV1-{payload}-{checksum}", "username": self._account, "nick": self._current_name()}
 
     # ── пути ──
     def _mc(self) -> Path:
@@ -402,9 +596,21 @@ class Api:
             return {"ok": False, "error": "Не удалось прочитать список друзей"}
 
     def add_friend(self, nick):
-        nick = str(nick).strip()
+        raw = str(nick or "").strip()
+        token_data = None
+        if raw.upper().startswith("BV1-"):
+            if self._account not in BUILTIN_ACCOUNTS:
+                return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
+            token_data = self._decode_friend_code(raw)
+            if not token_data:
+                return {"ok": False, "error": "Код друга неверный или повреждён. Скопируй его заново."}
+            nick = token_data["nick"]
+            if token_data["account"] == self._account and nick.casefold() == self._current_name().casefold():
+                return {"ok": False, "error": "Нельзя добавить свой собственный код."}
+        else:
+            nick = raw
         if not NICK_RE.fullmatch(nick):
-            return {"ok": False, "error": "Ник: 3–16 символов, латиница, цифры и _"}
+            return {"ok": False, "error": "Вставь код Borsh (BV1-...) или игровой ник Minecraft."}
         if nick.casefold() == str(self.cfg["nick"]).casefold():
             return {"ok": False, "error": "Нельзя добавить самого себя"}
         current = self.friends()
@@ -412,7 +618,11 @@ class Api:
             return current
         if any(n.casefold() == nick.casefold() for n in current["friends"]):
             return {"ok": False, "error": "Этот игрок уже в друзьях"}
-        return self._write_friends(current["friends"] + [nick])
+        result = self._write_friends(current["friends"] + [nick])
+        if result.get("ok"):
+            result["added_nick"] = nick
+            result["friend_account"] = token_data["account"] if token_data else ""
+        return result
 
     def remove_friend(self, nick):
         nick = str(nick).strip()
@@ -445,22 +655,37 @@ class Api:
     def status(self):
         mc, inst, jar = self._mc(), self._inst(), find_mod_jar()
         mod = inst / "mods" / "borshvisual.jar"
+        embedded_meta = mod_jar_metadata(jar) if jar else None
+        installed_meta = mod_jar_metadata(mod) if mod.exists() else None
+        embedded_hash = mod_file_hash(jar) if jar else ""
+        installed_hash = mod_file_hash(mod) if mod.exists() else ""
+        extra_borsh_jars = []
+        mods_dir = inst / "mods"
+        if mods_dir.exists():
+            for candidate in mods_dir.glob("*.jar"):
+                if candidate != mod and mod_jar_metadata(candidate):
+                    extra_borsh_jars.append(candidate.name)
+        mod_matches = bool(jar and mod.exists() and embedded_hash == installed_hash and not extra_borsh_jars)
         return {"installed": {
                     "mc": (mc / "versions" / MC / f"{MC}.json").exists() and (mc / "versions" / MC / f"{MC}.jar").exists(),
                     "fabric": (mc / "versions" / self._fabric_id() / f"{self._fabric_id()}.json").exists(),
                     "fabricapi": (inst / "mods" / f"fabric-api-{FABRIC_API}.jar").exists(),
-                    "mod": mod.exists() and (jar is None or mod.stat().st_size == jar.stat().st_size)},
-                "mod_found": jar is not None}
+                    "mod": mod_matches},
+                "mod_found": jar is not None,
+                "mod_version": embedded_meta["version"] if embedded_meta else "не найден",
+                "installed_mod_version": installed_meta["version"] if installed_meta else "не установлен",
+                "mod_needs_update": bool(jar and not mod_matches),
+                "mod_duplicate_files": extra_borsh_jars,
+                "mod_sha256": embedded_hash[:12] if embedded_hash else ""}
 
     def init(self):
-        c, mc, jar = self.cfg, self._mc(), find_mod_jar()
-        m = re.search(r"(\d+\.\d+\.\d+)", jar.name) if jar else None
+        c, mc = self.cfg, self._mc()
         st = self.status()
         return {"version": APP_VERSION, "nick": self._current_name(), "pet": c["pet"], "cosmetic": c.get("cosmetic", 0), "kill_effect": c.get("kill_effect", ""), "ram": c["ram"], "playtime": c["playtime"],
                 "skin": data_url(self._skin_bytes()), "model": c["skin_model"],
                 "mc_dir": str(mc), "inst_dir": str(self._inst()), "mc_found": mc.exists(),
                 "mc_version": MC, "fabric_version": LOADER, "fabric_api": FABRIC_API,
-                "auth": self.microsoft_auth_status(), "mod_version": m.group(1) if m else APP_VERSION, **st}
+                "auth": self.microsoft_auth_status(), "account_status": self.account_status(), **st}
 
     # ── настройки ──
     def set_nick(self, nick):
@@ -472,27 +697,34 @@ class Api:
             self.cfg["premium_uuid"] = self.cfg["premium_name"] = ""
         self.cfg["nick"] = nick
         self.cfg["auth_mode"] = "offline"
-        profiles = list(self.cfg.get("profiles", []))
+        profiles = self._active_account_profiles() if self._account in BUILTIN_ACCOUNTS else list(self.cfg.get("profiles", []))
         existing = next((n for n in profiles if str(n).casefold() == nick.casefold()), None)
         if existing is None:
             profiles.append(nick)
         elif existing != nick:
             profiles[profiles.index(existing)] = nick
         self.cfg["profiles"] = profiles
+        if self._account in BUILTIN_ACCOUNTS:
+            self._save_active_account_profiles(profiles)
+            active_map = self.cfg.get("account_active_nicks")
+            if not isinstance(active_map, dict): active_map = {}
+            active_map[self._account] = nick
+            self.cfg["account_active_nicks"] = active_map
         if not self.cfg.save():
             return {"ok": False, "error": "Не удалось сохранить ник в конфигурацию лаунчера"}
         log("active offline profile saved", nick)
         return {"ok": True, "nick": nick, "restart_required": True}
 
     def profiles(self):
+        names = self._active_account_profiles() if self._account in BUILTIN_ACCOUNTS else list(self.cfg.get("profiles", []))
         microsoft_name = str(self.cfg.get("microsoft_name", ""))
         active_microsoft = self.cfg.get("auth_mode") == "microsoft" and bool(microsoft_name)
         rows = [{"nick": n, "active": (not active_microsoft and n.casefold() == self.cfg["nick"].casefold()),
-                 "type": "Offline", "profile_type": "offline"} for n in self.cfg["profiles"]]
+                 "type": "Offline", "profile_type": "offline"} for n in names]
         if microsoft_name:
             rows.insert(0, {"nick": microsoft_name, "active": active_microsoft, "type": "Microsoft",
                             "profile_type": "microsoft"})
-        return {"ok": True, "profiles": rows}
+        return {"ok": True, "profiles": rows, "borsh_account": self._account or ""}
 
     def set_microsoft_client_id(self, client_id):
         client_id = str(client_id or "").strip()
@@ -605,36 +837,49 @@ class Api:
 
     def add_profile(self, nick):
         nick = str(nick).strip()
+        if self._account not in BUILTIN_ACCOUNTS:
+            return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
         if not NICK_RE.fullmatch(nick):
             return {"ok": False, "error": "Ник: 3–16 символов, латиница, цифры и _"}
-        if any(n.casefold() == nick.casefold() for n in self.cfg["profiles"]):
-            return {"ok": False, "error": "Аккаунт с таким ником уже есть"}
-        self.cfg["profiles"].append(nick)
-        self.cfg.save()
+        profiles = self._active_account_profiles()
+        if any(n.casefold() == nick.casefold() for n in profiles):
+            return {"ok": False, "error": "Игровой профиль с таким ником уже есть в этом аккаунте."}
+        profiles.append(nick)
+        self._save_active_account_profiles(profiles)
+        if not self.cfg.save():
+            return {"ok": False, "error": "Не удалось сохранить игровой профиль."}
         return self.profiles()
 
     def select_profile(self, nick):
         nick = str(nick).strip()
-        found = next((n for n in self.cfg["profiles"] if str(n).casefold() == nick.casefold()), None)
+        profiles = self._active_account_profiles() if self._account in BUILTIN_ACCOUNTS else list(self.cfg.get("profiles", []))
+        found = next((n for n in profiles if str(n).casefold() == nick.casefold()), None)
         if not found:
-            return {"ok": False, "error": "Профиль не найден"}
+            return {"ok": False, "error": "Профиль не найден в текущем аккаунте."}
+        if self._account in BUILTIN_ACCOUNTS:
+            active_map = self.cfg.get("account_active_nicks")
+            if not isinstance(active_map, dict): active_map = {}
+            active_map[self._account] = found
+            self.cfg["account_active_nicks"] = active_map
         self.cfg["nick"] = found
         self.cfg["auth_mode"] = "offline"
         self.cfg["premium_name"] = self.cfg["premium_uuid"] = ""
         if not self.cfg.save():
             return {"ok": False, "error": "Не удалось сохранить выбранный профиль"}
-        log("active offline profile selected", found)
+        log("active offline profile selected", self._account or "legacy", found)
         return {"ok": True, "nick": found, "restart_required": True, **self.profiles()}
 
     def remove_profile(self, nick):
         nick = str(nick).strip()
+        profiles = self._active_account_profiles() if self._account in BUILTIN_ACCOUNTS else list(self.cfg.get("profiles", []))
         if nick.casefold() == self.cfg["nick"].casefold():
             return {"ok": False, "error": "Нельзя удалить активный профиль"}
-        before = len(self.cfg["profiles"])
-        self.cfg["profiles"] = [n for n in self.cfg["profiles"] if n.casefold() != nick.casefold()]
-        if len(self.cfg["profiles"]) == before:
+        updated = [n for n in profiles if n.casefold() != nick.casefold()]
+        if len(updated) == len(profiles):
             return {"ok": False, "error": "Профиль не найден"}
-        self.cfg.save()
+        self._save_active_account_profiles(updated)
+        if not self.cfg.save():
+            return {"ok": False, "error": "Не удалось сохранить список профилей."}
         return self.profiles()
 
     def set_pet(self, i):
@@ -804,6 +1049,8 @@ class Api:
             log("emit failed", e)
 
     def launch(self):
+        if self._account not in BUILTIN_ACCOUNTS:
+            return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
         with self._lock:
             if self._busy:
                 return {"ok": False, "error": "Уже запускается"}
@@ -866,8 +1113,25 @@ class Api:
                 tmp.replace(api_jar)
             self._emit(state="progress", text="Моды", pct=92)
             dst = inst / "mods" / "borshvisual.jar"
-            if not dst.exists() or dst.stat().st_size != jar.stat().st_size or dst.read_bytes() != jar.read_bytes():
-                shutil.copyfile(jar, dst)
+            # Back up and remove only older/renamed copies of this mod id from /mods.
+            backup_dir = inst / ".borsh-backups" / "old-mods"
+            for old_jar in (inst / "mods").glob("*.jar"):
+                if old_jar != dst and mod_jar_metadata(old_jar):
+                    backup_dir.mkdir(parents=True, exist_ok=True)
+                    backup = backup_dir / (old_jar.name + ".pre-v23.4")
+                    if not backup.exists():
+                        shutil.move(str(old_jar), str(backup))
+                    else:
+                        old_jar.unlink(missing_ok=True)
+            if not dst.exists() or mod_file_hash(dst) != mod_file_hash(jar):
+                tmp = dst.with_name(dst.name + ".part")
+                shutil.copyfile(jar, tmp)
+                tmp.replace(dst)
+            embedded_meta = mod_jar_metadata(jar)
+            installed_meta = mod_jar_metadata(dst)
+            if not embedded_meta or not installed_meta or embedded_meta["version"] != installed_meta["version"] or mod_file_hash(dst) != mod_file_hash(jar):
+                raise RuntimeError("Не удалось установить актуальный Borsh Visual из комплекта этого лаунчера.")
+            log("Borsh mod installed", embedded_meta["version"], mod_file_hash(dst)[:12])
 
             # 5) настройки для мода (питомец и косметика) и русский язык по умолчанию
             (inst / "config" / "borshpet.txt").write_text(str(self.cfg["pet"]), encoding="utf-8")

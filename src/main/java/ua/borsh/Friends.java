@@ -54,11 +54,15 @@ public class Friends {
         if (!NICK.matcher(name).matches() || has(name)) return false;
         LIST.put(name.toLowerCase(Locale.ROOT), name);
         save();
+        Emotes.friendsChanged();
         return true;
     }
 
     public static synchronized void remove(String name) {
-        if (LIST.remove(name.toLowerCase(Locale.ROOT)) != null) save();
+        if (LIST.remove(name.toLowerCase(Locale.ROOT)) != null) {
+            save();
+            Emotes.friendsChanged();
+        }
     }
 
     public static synchronized List<String> names() { return new ArrayList<>(LIST.values()); }
