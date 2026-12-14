@@ -1,34 +1,79 @@
 name: build
 on: [push, workflow_dispatch]
+
 jobs:
   mod:
+    name: Build Fabric mod + Modrinth pack
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.12' }
-      - run: gradle build
-      - run: python3 client.py
-      - uses: actions/upload-artifact@v4
-        with: { name: BorshVisual-Client, path: BorshVisual-Client.mrpack }
-      - uses: actions/upload-artifact@v4
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 8.12
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.12'
+
+      - name: Build BorshVisual mod
+        run: gradle build --stacktrace --no-daemon
+
+      - name: Build Modrinth pack
+        run: python3 client.py
+
+      - name: Upload Modrinth pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: BorshVisual-Client
+          path: BorshVisual-Client.mrpack
+          if-no-files-found: error
+
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v4
         with:
           name: borshvisual-jar
           path: |
             build/libs/*.jar
             !build/libs/*-sources.jar
+          if-no-files-found: error
+
   launcher:
+    name: Package Windows launcher
     needs: mod
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: borshvisual-jar, path: launcher/mod }
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - run: pip install -r launcher/requirements.txt pyinstaller==6.11.1
-      - run: pyinstaller --onefile --noconsole --name BorshLauncher --add-data "launcher/web;web" --add-data "launcher/mod;mod" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr launcher/borsh_launcher.py
-      - uses: actions/upload-artifact@v4
-        with: { name: BorshLauncher, path: dist/BorshLauncher.exe }
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Download built mod
+        uses: actions/download-artifact@v4
+        with:
+          name: borshvisual-jar
+          path: launcher/mod
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install launcher dependencies
+        run: pip install -r launcher/requirements.txt pyinstaller==6.11.1
+
+      - name: Package Borsh Launcher
+        run: >-
+          pyinstaller --onefile --noconsole --name BorshLauncher
+          --add-data "launcher/web;web" --add-data "launcher/mod;mod"
+          --collect-all webview --collect-all pythonnet --collect-all clr_loader
+          --hidden-import clr launcher/borsh_launcher.py
+
+      - name: Upload Windows launcher
+        uses: actions/upload-artifact@v4
+        with:
+          name: BorshLauncher
+          path: dist/BorshLauncher.exe
+          if-no-files-found: error
