@@ -1,29 +1,31 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set PYTHONUTF8=1
-set PYTHONIOENCODING=utf-8
+set "SCRIPT=%~dp0auth_server\issue_funpay.py"
+
+if not exist "%SCRIPT%" (
+  echo ERROR: auth_server\issue_funpay.py was not found.
+  echo Put this BAT in the BorshVisual project root, next to the auth_server folder.
+  pause
+  exit /b 1
+)
+
 where py >nul 2>nul
-if not errorlevel 1 goto use_py
-where python >nul 2>nul
-if not errorlevel 1 goto use_python
-echo Python 3 was not found. Install Python 3 and try again.
-goto failed
-:use_py
-py -3 -X utf8 -m auth_server.issue_funpay
-if errorlevel 1 goto failed
-goto success
-:use_python
-python -X utf8 -m auth_server.issue_funpay
-if errorlevel 1 goto failed
-:success
+if not errorlevel 1 (
+  py -3 "%SCRIPT%"
+) else (
+  python "%SCRIPT%"
+)
+set "RESULT=%ERRORLEVEL%"
+
+if not "%RESULT%"=="0" (
+  echo.
+  echo ERROR: Key generation failed. Check Worker URL, Admin Key and connection.
+  pause
+  exit /b %RESULT%
+)
+
 echo.
-echo SUCCESS: funpay-delivery-items.txt has been created.
-echo Copy ONLY the keys from that file into FunPay auto-delivery.
+echo Done. The file funpay-delivery-items.txt contains keys only.
 pause
 exit /b 0
-:failed
-echo.
-echo ERROR: Key generation failed. Check Python, Worker URL and Admin Key.
-pause
-exit /b 1
