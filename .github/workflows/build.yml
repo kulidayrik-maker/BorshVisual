@@ -85,7 +85,7 @@ jobs:
           Copy-Item dist/BorshLauncher.exe release/BorshLauncher.exe
           Copy-Item launcher/mod/*.jar release/mod/
           @'
-          BorshVisual v23.4 Windows bundle
+          BorshVisual v24.1 Red & White Windows bundle
           Use this BorshLauncher.exe only with the mod JAR from this same package.
           The launcher embeds the matching mod JAR and installs it into .minecraft/borsh/mods on launch.
           Do not combine the EXE and mod JAR from different GitHub Actions runs.
@@ -97,4 +97,27 @@ jobs:
         with:
           name: BorshVisual-Windows-Complete
           path: BorshVisual-Windows-Complete.zip
+          if-no-files-found: error
+
+  account-api:
+    name: Validate and package Borsh Account API
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate API
+        run: python -m compileall -q auth_server
+      - name: Upload API deployment files
+        uses: actions/upload-artifact@v4
+        with:
+          name: BorshVisual-Account-API
+          path: |
+            auth_server/**
+            render.yaml
+            AUTH-SERVER-SETUP.md
+            FUNPAY-AUTO-DELIVERY.md
           if-no-files-found: error

@@ -5,6 +5,9 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.BlockPos;
 import net.fabricmc.loader.api.FabricLoader;
 import java.nio.file.*;
 import java.io.*;
@@ -21,15 +24,24 @@ public class Emotes {
     // Общий relay нужен обоим игрокам: сервер Minecraft сам по себе не пересылает клиентские косметики.
     // URL и Firebase Web API key задаются в окне «Друзья» и хранятся в config/borshvisual-sync.properties.
     private static final Path SYNC_FILE = FabricLoader.getInstance().getConfigDir().resolve("borshvisual-sync.properties");
+    private static final Path ACCOUNT_SYNC_FILE = FabricLoader.getInstance().getConfigDir().resolve("borshvisual-account.json");
+    private static volatile String ACCOUNT_API_URL = "", ACCOUNT_TOKEN = "", ACCOUNT_NAME = "", ACCOUNT_FRIEND_CODE = "";
     private static volatile String URL = "", API_KEY = "";
     private static volatile String idToken = "", refreshToken = "", syncStatus = "Синхронизация не настроена";
     private static volatile long tokenExpiresAt;
     private static boolean authBusy;
-    public static final String[] NAMES = {"Махать", "Шаффл", "Диско", "Ура!", "Робот", "Флосс"};
+    public static final String[] NAMES = {"Махать", "Шаффл", "Диско", "Ура!", "Робот", "Флосс", "Сердце", "Поклон", "Рок", "Салют"};
+    private static final String[] QUICK_PHRASES = {"Привет!", "GG!", "Пойдём!", "Помоги!", "Спасибо!", "Отличная игра!", "Я здесь.", "Подожди меня.", "Нужна помощь!", "Классный момент!"};
+    public record GraffitiStamp(String dimension, int x, int y, int z, int face, int style, long stamp, UUID owner) {}
+    private static volatile GraffitiStamp localGraffiti;
+    private static final Map<UUID, GraffitiStamp> remoteGraffiti = new HashMap<>();
+    private static String lastPhrase = "";
+    private static long lastPhraseStamp = 0;
+    private static final Map<UUID, Long> seenPhraseStamp = new HashMap<>();
     private static final long ALIVE_MS = 35_000, BEAT_MS = 10_000, POLL_MS = 1_000, MAX_MS = 20_000, FADE_MS = 250;
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
     public record RemoteStyle(int aura, int wings, boolean auraEnabled, boolean wingsEnabled,
-                              boolean hat, boolean headHalo, boolean halo, boolean orbit) {}
+                              boolean hat, boolean headHalo, boolean halo, boolean orbit, boolean cape) {}
     private static final Map<UUID, RemoteStyle> styles = new HashMap<>();
     // Friend list published by each online client. A one-way local add is enough:
     // if A adds B, B can see A's cosmetics without having to add A back.
@@ -37,7 +49,7 @@ public class Emotes {
     private record PendingAnim(UUID playerId, int type) {}
     private static int lastAnimType = -1;
     private static long lastAnimStamp = System.currentTimeMillis();
-    static { loadSyncConfig(); }
+    static { loadSyncConfig(); loadAccountSyncConfig(); }
 
     /** Одна играющая анимация. */
     public static final class Anim {
@@ -66,7 +78,8 @@ public class Emotes {
     private static String room = "";
     private static UUID self;
     private static boolean first = true, busy;
-    private static long nextBeat, nextPoll;
+    private static long nextBeat, nextPoll, nextFriendSync;
+    private static boolean friendsBusy;
 
     private static synchronized void loadSyncConfig() {
         try {
@@ -77,6 +90,70 @@ public class Emotes {
             API_KEY = p.getProperty("firebaseApiKey", "").trim();
             syncStatus = configured() ? "Ожидание авторизации Firebase" : "Синхронизация не настроена";
         } catch (Exception e) { syncStatus = "Не удалось прочитать настройки синхронизации"; }
+    }
+
+    private static synchronized void loadAccountSyncConfig() {
+        try {
+            if (!Files.exists(ACCOUNT_SYNC_FILE)) return;
+            JsonObject o = JsonParser.parseString(Files.readString(ACCOUNT_SYNC_FILE)).getAsJsonObject();
+            ACCOUNT_API_URL = normalizeUrl(o.has("apiUrl") ? o.get("apiUrl").getAsString() : "");
+            ACCOUNT_TOKEN = o.has("accessToken") ? o.get("accessToken").getAsString() : "";
+            ACCOUNT_NAME = o.has("username") ? o.get("username").getAsString() : "";
+            ACCOUNT_FRIEND_CODE = o.has("friendCode") ? o.get("friendCode").getAsString() : "";
+            if (accountSyncConfigured()) syncStatus = "Синхронизация через аккаунт Borsh";
+        } catch (Exception e) {
+            ACCOUNT_API_URL = ACCOUNT_TOKEN = ACCOUNT_NAME = "";
+            syncStatus = "Не удалось прочитать Borsh account session";
+        }
+    }
+
+    private static boolean accountSyncConfigured() {
+        return ACCOUNT_API_URL.startsWith("https://") && ACCOUNT_TOKEN.length() >= 30;
+    }
+
+    private static boolean hasSyncAuth() { return accountSyncConfigured() || !idToken.isEmpty(); }
+
+    public static List<GraffitiStamp> graffitiStamps() {
+        List<GraffitiStamp> out = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        if (localGraffiti != null && now - localGraffiti.stamp() < 15 * 60_000L) out.add(localGraffiti);
+        for (var entry : remoteGraffiti.entrySet()) {
+            GraffitiStamp stamp = entry.getValue();
+            String name = users.get(entry.getKey());
+            if (stamp != null && now - stamp.stamp() < 15 * 60_000L &&
+                (Party.isMember(entry.getKey()) || isFriend(entry.getKey(), name))) out.add(stamp);
+        }
+        return out;
+    }
+
+    public static void sayPhrase(String phrase) {
+        var mc = MinecraftClient.getInstance();
+        if (mc.player == null || phrase == null || !Arrays.asList(QUICK_PHRASES).contains(phrase)) return;
+        long now = System.currentTimeMillis();
+        if (now - lastPhraseStamp < 1800) { Hud.notify("Подожди немного", "Фразы можно отправлять раз в пару секунд"); return; }
+        lastPhrase = phrase; lastPhraseStamp = now;
+        JsonObject o = new JsonObject(); o.addProperty("q", phrase); o.addProperty("qt", now);
+        send(mc, o.toString());
+        Hud.notify("Фраза отправлена", phrase);
+    }
+
+    public static void placeGraffiti(int style) {
+        var mc = MinecraftClient.getInstance();
+        if (mc.player == null || mc.world == null || mc.crosshairTarget == null || mc.crosshairTarget.getType() != HitResult.Type.BLOCK ||
+            !(mc.crosshairTarget instanceof BlockHitResult hit)) {
+            Hud.notify("Не удалось поставить граффити", "Наведи прицел на блок"); return;
+        }
+        long now = System.currentTimeMillis();
+        if (localGraffiti != null && now - localGraffiti.stamp() < 2500) { Hud.notify("Подожди немного", "Граффити можно ставить раз в 2,5 секунды"); return; }
+        BlockPos pos = hit.getBlockPos();
+        localGraffiti = new GraffitiStamp(mc.world.getRegistryKey().getValue().toString(), pos.getX(), pos.getY(), pos.getZ(),
+            hit.getSide().getId(), Math.floorMod(style, 4), now, mc.player.getUuid());
+        JsonObject o = new JsonObject();
+        o.addProperty("gx", pos.getX()); o.addProperty("gy", pos.getY()); o.addProperty("gz", pos.getZ());
+        o.addProperty("gf", hit.getSide().getId()); o.addProperty("gi", Math.floorMod(style, 4));
+        o.addProperty("gt", now); o.addProperty("gd", localGraffiti.dimension());
+        send(mc, o.toString());
+        Hud.notify("Граффити поставлено", "Метка синхронизируется с друзьями");
     }
 
     private static String normalizeUrl(String value) {
@@ -114,10 +191,55 @@ public class Emotes {
     public static String syncUrl() { return URL; }
     public static String syncApiKey() { return API_KEY; }
     public static String syncStatus() { return syncStatus; }
-    public static boolean configured() { return !URL.isEmpty() && !API_KEY.isEmpty(); }
+    public static boolean configured() { return accountSyncConfigured() || !URL.isEmpty() && !API_KEY.isEmpty(); }
+    public static boolean usingBorshAccountSync() { return accountSyncConfigured(); }
+    public static String accountFriendCode() { return ACCOUNT_FRIEND_CODE; }
+
+    /** Add a friend by the stable Borsh account code through the short-lived game token. */
+    public static void addFriendCode(String value) {
+        var mc = MinecraftClient.getInstance();
+        String code = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+        if (!accountSyncConfigured()) { Hud.notify("Аккаунт Borsh не подключён", "Войди через Borsh Launcher и перезапусти игру"); return; }
+        if (!code.matches("BV-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}")) { Hud.notify("Неверный код", "Формат: BV-XXXX-XXXX-XXXX"); return; }
+        JsonObject packet = new JsonObject(); packet.addProperty("code", code);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(ACCOUNT_API_URL + "/v1/friends"))
+            .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + ACCOUNT_TOKEN)
+            .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(packet.toString())).build();
+        HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> mc.execute(() -> {
+            if (err != null || res == null) { Hud.notify("Не удалось добавить друга", "Нет соединения с сервером Borsh"); return; }
+            try {
+                JsonObject result = JsonParser.parseString(res.body()).getAsJsonObject();
+                if (res.statusCode() < 200 || res.statusCode() >= 300 || !result.has("ok") || !result.get("ok").getAsBoolean()) {
+                    String message = result.has("error") ? result.get("error").getAsString() : "Проверь код друга";
+                    Hud.notify("Не удалось добавить", message); return;
+                }
+                JsonObject friend = result.getAsJsonObject("friend");
+                String nick = friend.has("game_nick") ? friend.get("game_nick").getAsString() : friend.get("username").getAsString();
+                if (Friends.NICK.matcher(nick).matches()) Friends.add(nick);
+                nextBeat = 0;
+                Hud.notify("Друг добавлен", nick + " теперь в твоём списке Borsh");
+            } catch (RuntimeException ex) { Hud.notify("Ошибка ответа", "Сервер Borsh вернул некорректные данные"); }
+        }));
+    }
+
+    /** Remove by current game nick; server resolves it to the account record. */
+    public static void removeFriendByNick(String nick) {
+        var mc = MinecraftClient.getInstance();
+        if (!accountSyncConfigured()) { Friends.remove(nick); return; }
+        String safe = java.net.URLEncoder.encode(nick == null ? "" : nick, java.nio.charset.StandardCharsets.UTF_8);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(ACCOUNT_API_URL + "/v1/friends/" + safe))
+            .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + ACCOUNT_TOKEN).DELETE().build();
+        HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> mc.execute(() -> {
+            if (err != null || res == null || res.statusCode() < 200 || res.statusCode() >= 300) {
+                Hud.notify("Не удалось удалить друга", "Проверь соединение с Borsh"); return;
+            }
+            Friends.remove(nick); nextBeat = 0; Hud.notify("Друг удалён", nick);
+        }));
+    }
 
     /** Called whenever the local list changes so the updated list is published on the next client tick. */
     public static void friendsChanged() { nextBeat = 0; }
+    public static void partyChanged() { nextBeat = 0; }
 
     private static String normalizeNick(String name) {
         return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
@@ -137,11 +259,14 @@ public class Emotes {
         try {
             byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
                 .digest(server.address.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return URL + "/emotes/" + java.util.HexFormat.of().formatHex(digest, 0, 12);
+            String hash = java.util.HexFormat.of().formatHex(digest, 0, 12);
+            if (accountSyncConfigured()) return ACCOUNT_API_URL + "/v1/presence/" + hash;
+            return URL + "/emotes/" + hash;
         } catch (Exception e) { return null; }
     }
 
     private static synchronized void ensureAuth() {
+        if (accountSyncConfigured()) { syncStatus = "Синхронизация через аккаунт Borsh"; return; }
         if (!configured() || authBusy || !idToken.isEmpty() && System.currentTimeMillis() < tokenExpiresAt - 60_000) return;
         authBusy = true;
         boolean refresh = !refreshToken.isEmpty();
@@ -215,7 +340,10 @@ public class Emotes {
 
     /** Вызывается при выходе с сервера: убирает мою запись, чтобы друзья не видели меня «в сети». */
     public static void leave() {
-        if (!room.isEmpty() && self != null && !idToken.isEmpty()) {
+        if (!room.isEmpty() && self != null && accountSyncConfigured()) {
+            HTTP.sendAsync(HttpRequest.newBuilder(URI.create(room + "?player_uuid=" + self))
+                .timeout(Duration.ofSeconds(5)).header("Authorization", "Bearer " + ACCOUNT_TOKEN).DELETE().build(), HttpResponse.BodyHandlers.discarding());
+        } else if (!room.isEmpty() && self != null && !idToken.isEmpty()) {
             HTTP.sendAsync(HttpRequest.newBuilder(authorizedUri(room + "/" + self + ".json"))
                 .timeout(Duration.ofSeconds(5)).DELETE().build(), HttpResponse.BodyHandlers.discarding());
         }
@@ -225,14 +353,49 @@ public class Emotes {
 
     private static void send(MinecraftClient mc, String body) {
         String b = base(mc);
-        if (b == null || idToken.isEmpty()) return;
-        HTTP.sendAsync(HttpRequest.newBuilder(authorizedUri(b + "/" + mc.player.getUuid() + ".json"))
-            .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json")
-            .method("PATCH", HttpRequest.BodyPublishers.ofString(body)).build(),
-            HttpResponse.BodyHandlers.discarding());
+        if (b == null || !hasSyncAuth()) return;
+        if (accountSyncConfigured()) {
+            try {
+                JsonObject packet = new JsonObject(); packet.addProperty("player_uuid", mc.player.getUuid().toString());
+                packet.add("presence", JsonParser.parseString(body));
+                HTTP.sendAsync(HttpRequest.newBuilder(URI.create(b)).timeout(Duration.ofSeconds(5))
+                    .header("Authorization", "Bearer " + ACCOUNT_TOKEN).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(packet.toString())).build(), HttpResponse.BodyHandlers.discarding());
+            } catch (RuntimeException ignored) { }
+        } else {
+            HTTP.sendAsync(HttpRequest.newBuilder(authorizedUri(b + "/" + mc.player.getUuid() + ".json"))
+                .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.discarding());
+        }
+    }
+
+    private static void syncAccountFriends(MinecraftClient mc) {
+        if (!accountSyncConfigured() || friendsBusy) return;
+        friendsBusy = true;
+        HttpRequest request = HttpRequest.newBuilder(URI.create(ACCOUNT_API_URL + "/v1/friends"))
+            .timeout(Duration.ofSeconds(6)).header("Authorization", "Bearer " + ACCOUNT_TOKEN).GET().build();
+        HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> mc.execute(() -> {
+            friendsBusy = false;
+            if (err != null || res == null || res.statusCode() != 200) return;
+            try {
+                JsonObject root = JsonParser.parseString(res.body()).getAsJsonObject();
+                JsonArray array = root.getAsJsonArray("friends");
+                List<String> names = new ArrayList<>();
+                for (JsonElement element : array) {
+                    if (!element.isJsonObject()) continue;
+                    JsonObject entry = element.getAsJsonObject();
+                    String nick = entry.has("game_nick") ? entry.get("game_nick").getAsString() : "";
+                    if (nick.isBlank() && entry.has("username")) nick = entry.get("username").getAsString();
+                    if (Friends.NICK.matcher(nick).matches()) names.add(nick);
+                }
+                Friends.replace(names);
+                if (root.has("friend_code")) ACCOUNT_FRIEND_CODE = root.get("friend_code").getAsString();
+            } catch (RuntimeException ignored) { }
+        }));
     }
 
     private static void heartbeat(MinecraftClient mc) {
+        Friends.reloadIfChanged();
         JsonObject o = new JsonObject(), sv = new JsonObject();
         sv.addProperty(".sv", "timestamp");
         o.addProperty("n", mc.player.getName().getString());
@@ -246,6 +409,14 @@ public class Emotes {
         o.addProperty("headHalo", Config.ON[58]);
         o.addProperty("halo", Config.ON[70]);
         o.addProperty("orbit", Config.ON[71]);
+        o.addProperty("cape", Config.ON[75]);
+        if (lastPhraseStamp > 0) { o.addProperty("q", lastPhrase); o.addProperty("qt", lastPhraseStamp); }
+        if (localGraffiti != null && System.currentTimeMillis() - localGraffiti.stamp() <= 15 * 60_000L) {
+            o.addProperty("gx", localGraffiti.x()); o.addProperty("gy", localGraffiti.y()); o.addProperty("gz", localGraffiti.z());
+            o.addProperty("gf", localGraffiti.face()); o.addProperty("gi", localGraffiti.style());
+            o.addProperty("gt", localGraffiti.stamp()); o.addProperty("gd", localGraffiti.dimension());
+        }
+        Party.writePresence(o);
         // Publish the local friend list alongside presence. This makes visibility one-way:
         // when I add a player, that player can see my cosmetics even before adding me back.
         JsonArray friendNames = new JsonArray();
@@ -263,7 +434,7 @@ public class Emotes {
     private static boolean visible(PlayerEntity p) {
         var me = MinecraftClient.getInstance().player;
         if (me != null && p.getUuid().equals(me.getUuid())) return true;
-        return users.containsKey(p.getUuid()) && isFriend(p.getUuid(), p.getName().getString());
+        return users.containsKey(p.getUuid()) && (isFriend(p.getUuid(), p.getName().getString()) || Party.isMember(p.getUuid()));
     }
 
     /** Анимация, которую надо показать на этом игроке прямо сейчас (или null). Зовётся из рендера. */
@@ -305,7 +476,9 @@ public class Emotes {
         busy = false;
         nextBeat = nextPoll = 0;
         users.clear(); pets.clear(); cosmetics.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
+        seenPhraseStamp.clear(); remoteGraffiti.clear();
         sharedFriendLists.clear();
+        Party.clearRemote();
         active.keySet().removeIf(id -> !id.equals(self));
         styles.clear();
     }
@@ -319,7 +492,8 @@ public class Emotes {
             if (!room.isEmpty()) forget();
         } else {
             if (!base.equals(room)) { forget(); room = base; }
-            if (!idToken.isEmpty()) {
+            if (hasSyncAuth()) {
+                if (accountSyncConfigured() && now >= nextFriendSync) { nextFriendSync = now + 30_000; syncAccountFriends(mc); }
                 if (now >= nextBeat) { nextBeat = now + BEAT_MS; heartbeat(mc); }
                 if (!busy && now >= nextPoll) { nextPoll = now + POLL_MS; poll(mc, base); }
             }
@@ -368,16 +542,30 @@ public class Emotes {
     }
 
     private static void poll(MinecraftClient mc, String base) {
-        if (idToken.isEmpty()) return;
+        if (!hasSyncAuth()) return;
         busy = true;
-        HTTP.sendAsync(HttpRequest.newBuilder(authorizedUri(base + ".json")).timeout(Duration.ofSeconds(5)).build(),
-            HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> mc.execute(() -> {
-                busy = false;
-                if (err != null || res == null) { syncStatus = "Нет соединения с Firebase"; return; }
-                if (res.statusCode() == 200 && base.equals(room)) { syncStatus = "Синхронизация подключена"; read(mc, res.body()); }
-                else if (res.statusCode() == 401 || res.statusCode() == 403) syncStatus = "Firebase DB: проверь правила доступа";
-                else syncStatus = "Firebase DB error: " + res.statusCode();
-            }));
+        HttpRequest.Builder request;
+        if (accountSyncConfigured()) request = HttpRequest.newBuilder(URI.create(base)).timeout(Duration.ofSeconds(5))
+            .header("Authorization", "Bearer " + ACCOUNT_TOKEN);
+        else request = HttpRequest.newBuilder(authorizedUri(base + ".json")).timeout(Duration.ofSeconds(5));
+        HTTP.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> mc.execute(() -> {
+            busy = false;
+            if (err != null || res == null) { syncStatus = accountSyncConfigured() ? "Нет соединения с Borsh API" : "Нет соединения с Firebase"; return; }
+            if (res.statusCode() == 200 && base.equals(room)) {
+                syncStatus = accountSyncConfigured() ? "Синхронизация через аккаунт Borsh" : "Синхронизация подключена";
+                String payload = res.body();
+                if (accountSyncConfigured()) {
+                    try {
+                        JsonObject envelope = JsonParser.parseString(payload).getAsJsonObject();
+                        payload = envelope.has("players") && envelope.get("players").isJsonObject()
+                            ? envelope.getAsJsonObject("players").toString() : "{}";
+                    } catch (RuntimeException ignored) { payload = "{}"; }
+                }
+                read(mc, payload);
+            }
+            else if (res.statusCode() == 401 || res.statusCode() == 403) syncStatus = accountSyncConfigured() ? "Сессия Borsh истекла — перезапусти лаунчер" : "Firebase DB: проверь правила доступа";
+            else syncStatus = (accountSyncConfigured() ? "Borsh API" : "Firebase DB") + " error: " + res.statusCode();
+        }));
     }
 
     private static void read(MinecraftClient mc, String body) {
@@ -388,7 +576,10 @@ public class Emotes {
         Map<UUID, Integer> aliveCosmetics = new HashMap<>();
         Map<UUID, RemoteStyle> aliveStyles = new HashMap<>();
         Map<UUID, Set<String>> aliveFriendLists = new HashMap<>();
+        Map<UUID, Party.RemoteInfo> aliveParty = new HashMap<>();
         List<PendingAnim> pendingAnimations = new ArrayList<>();
+        List<Map.Entry<UUID, String>> pendingPhrases = new ArrayList<>();
+        Map<UUID, GraffitiStamp> aliveGraffiti = new HashMap<>();
         try {
             JsonElement root = JsonParser.parseString(body);
             if (root.isJsonObject()) for (var en : root.getAsJsonObject().entrySet()) {
@@ -410,7 +601,9 @@ public class Emotes {
                     previousAnimationStamp = seenT.put(id, animationStamp);
                 }
                 if (!alive || id.equals(self)) continue;
-                aliveUsers.put(id, o.has("n") ? o.get("n").getAsString() : "");
+                String remoteName = o.has("n") ? o.get("n").getAsString() : "";
+                aliveUsers.put(id, remoteName);
+                aliveParty.put(id, Party.readPresence(remoteName, o));
                 alivePets.put(id, o.has("p") ? o.get("p").getAsInt() : 0);
                 aliveCosmetics.put(id, o.has("c") ? Math.max(0, Math.min(5, o.get("c").getAsInt())) : 0);
                 Set<String> remoteFriendNames = new HashSet<>();
@@ -431,7 +624,24 @@ public class Emotes {
                     o.has("hat") && o.get("hat").getAsBoolean(),
                     o.has("headHalo") && o.get("headHalo").getAsBoolean(),
                     o.has("halo") && o.get("halo").getAsBoolean(),
-                    o.has("orbit") && o.get("orbit").getAsBoolean()));
+                    o.has("orbit") && o.get("orbit").getAsBoolean(),
+                    o.has("cape") && o.get("cape").getAsBoolean()));
+                try {
+                    if (o.has("gd") && o.has("gx") && o.has("gy") && o.has("gz") && o.has("gf") && o.has("gi") && o.has("gt")) {
+                        long stamp = o.get("gt").getAsLong();
+                        if (now - stamp >= 0 && now - stamp <= 15 * 60_000L) aliveGraffiti.put(id, new GraffitiStamp(
+                            o.get("gd").getAsString(), o.get("gx").getAsInt(), o.get("gy").getAsInt(), o.get("gz").getAsInt(),
+                            Math.floorMod(o.get("gf").getAsInt(), 6), Math.floorMod(o.get("gi").getAsInt(), 4), stamp, id));
+                    }
+                } catch (RuntimeException ignored) { }
+                if (o.has("q") && o.has("qt")) {
+                    long phraseStamp = o.get("qt").getAsLong();
+                    Long oldPhrase = seenPhraseStamp.put(id, phraseStamp);
+                    String phrase = o.get("q").getAsString();
+                    if (oldPhrase != null && oldPhrase.longValue() != phraseStamp && phrase.length() <= 64 && QUICK_PHRASES[0] != null)
+                        pendingPhrases.add(Map.entry(id, phrase));
+                    if (oldPhrase == null) seenPhraseStamp.put(id, phraseStamp);
+                }
 
                 if (!first && o.has("e") && (previousAnimationStamp == null || previousAnimationStamp.longValue() != animationStamp))
                     pendingAnimations.add(new PendingAnim(id, o.get("e").getAsInt()));
@@ -440,6 +650,8 @@ public class Emotes {
             // Install the received friend lists before deciding which remote animation/cosmetics are visible.
             sharedFriendLists.clear();
             sharedFriendLists.putAll(aliveFriendLists);
+            Party.replaceRemote(aliveParty);
+            remoteGraffiti.clear(); remoteGraffiti.putAll(aliveGraffiti);
 
             if (!first) {
                 for (var entry : aliveUsers.entrySet()) {
@@ -458,6 +670,11 @@ public class Emotes {
             cosmetics.clear(); cosmetics.putAll(aliveCosmetics);
             styles.clear(); styles.putAll(aliveStyles);
 
+            for (var event : pendingPhrases) {
+                var phrasePlayer = mc.world.getPlayerByUuid(event.getKey());
+                if (phrasePlayer != null && visible(phrasePlayer) && Config.ON[76])
+                    Hud.notify(phrasePlayer.getName().getString(), event.getValue());
+            }
             for (PendingAnim event : pendingAnimations) {
                 var pl = mc.world.getPlayerByUuid(event.playerId());
                 if (pl == null || !visible(pl)) continue;

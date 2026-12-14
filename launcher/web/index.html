@@ -20,7 +20,7 @@
   <header class="titlebar">
     <div class="brand pywebview-drag-region">
       <span class="logo"><i data-i="logo"></i></span>
-      <b>Borsh Launcher</b><span class="ver" id="ver">1.8.0</span>
+      <b>Borsh Launcher</b><span class="ver" id="ver">2.1.1</span>
     </div>
     <div class="drag pywebview-drag-region"></div>
     <div class="chip" title="Время в игре"><i data-i="clock"></i><span id="playtime">0ч 0м</span></div>
@@ -144,13 +144,13 @@
         <aside class="friends-side-panel">
           <section class="friends-side-card">
             <h3>Добавить друга</h3>
-            <p class="muted">Вставь персональный код Borsh друга. Обычный Minecraft-ник тоже можно добавить вручную.</p>
-            <input id="friendNick" maxlength="180" placeholder="Код друга BV1-… или ник Minecraft" spellcheck="false" autocomplete="off">
+            <p class="muted">Вставь персональный код Borsh друга. После добавления он появится в списке друзей у вас обоих.</p>
+            <input id="friendNick" maxlength="180" placeholder="Код друга BV-XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off">
             <button class="btn primary full" id="btnFriendAdd"><i data-i="userPlus"></i>Добавить друга</button>
           </section>
           <section class="friends-side-card">
             <h3>Твой код Borsh</h3>
-            <p class="muted">Поделись кодом с другом. Чтобы косметика отображалась взаимно, вы оба должны добавить коды друг друга.</p>
+            <p class="muted">Поделись кодом с другом. Одного добавления достаточно: дружба синхронизируется для обоих аккаунтов.</p>
             <div class="friend-code-box"><code id="friendCodeValue">Войди в аккаунт</code><button class="btn" id="btnFriendCodeCopy" type="button">Копировать</button></div>
           </section>
           <section class="friends-side-card friend-local-card">
@@ -266,15 +266,20 @@
 
 <div class="account-gate" id="accountGate" hidden>
   <div class="account-gate-card">
-    <div class="gate-brand"><span class="gate-logo">BV</span><span><b>BORSH VISUAL</b><small>PERSONAL ACCOUNT</small></span></div>
-    <div class="gate-heading"><span class="eyebrow">WELCOME BACK</span><h1>Вход в Borsh</h1><p>Выбери свой аккаунт и введи пароль.</p></div>
-    <div class="gate-account-picks"><button class="gate-account active" data-gate-account="Yarika"><span class="gate-avatar">Y</span><span><b>Yarika</b><small>Владелец аккаунта</small></span><i>✓</i></button><button class="gate-account" data-gate-account="Artyra"><span class="gate-avatar">A</span><span><b>Artyra</b><small>Владелец аккаунта</small></span><i>✓</i></button></div>
-    <input type="hidden" id="gateAccountName" value="Yarika">
-    <label class="gate-label" for="gatePassword">Пароль аккаунта</label>
-    <input class="gate-password" type="password" id="gatePassword" autocomplete="current-password" placeholder="Введи пароль" maxlength="256">
+    <div class="gate-brand"><span class="gate-logo">BV</span><span><b>BORSH VISUAL</b><small>YOUR ACCOUNT · YOUR GAME</small></span></div>
+    <div class="gate-heading"><span class="eyebrow">WELCOME TO BORSH</span><h1 id="gateTitle">Добро пожаловать</h1><p id="gateSubtitle">Войди или создай аккаунт Borsh Visual.</p></div>
+    <div class="gate-tabs"><button class="gate-tab active" id="gateModeLogin" type="button">Войти</button><button class="gate-tab" id="gateModeRegister" type="button">Зарегистрироваться</button></div>
+    <label class="gate-label" for="gateServerUrl">Сервер аккаунтов</label>
+    <input class="gate-input" id="gateServerUrl" type="url" placeholder="https://accounts.example.com" autocomplete="url">
+    <div class="gate-server-hint">Адрес сервера Borsh. Для регистрации нужен активированный код покупки.</div>
+    <label class="gate-label" for="gateAccountName">Логин</label>
+    <input class="gate-input" id="gateAccountName" type="text" placeholder="Придумай логин" maxlength="16" autocomplete="username">
+    <label class="gate-label" for="gatePassword">Пароль</label>
+    <input class="gate-input" type="password" id="gatePassword" autocomplete="current-password" placeholder="Минимум 10 символов" maxlength="128">
+    <div id="gateLicenseWrap" hidden><label class="gate-label" for="gateLicense">Код активации</label><input class="gate-input" id="gateLicense" type="text" placeholder="BV-XXXX-XXXX-XXXX" maxlength="20" autocomplete="off"><div class="gate-server-hint">Код приходит после покупки и используется один раз.</div></div>
     <div class="gate-error" id="gateError" role="alert"></div>
-    <button class="btn primary full gate-submit" id="gateLogin">Войти в аккаунт</button>
-    <small class="gate-foot">Это локальный вход в лаунчер. Для настоящей защиты платной лицензии потребуется серверная проверка аккаунта.</small>
+    <button class="btn primary full gate-submit" id="gateLogin" type="button">Войти в аккаунт</button>
+    <small class="gate-foot">Borsh Visual account нужен для профиля, списка друзей и сетевой синхронизации. Пароль хранится на сервере только в виде защищённого хэша.</small>
   </div>
 </div>
 <div class="toast" id="toast"></div>

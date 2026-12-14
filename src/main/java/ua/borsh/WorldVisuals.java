@@ -7,6 +7,7 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.math.Direction;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -52,6 +53,7 @@ public final class WorldVisuals {
             player.getZ(), player.age, Config.color(8), segments, Config.VAL[8]);
         if (thirdPerson && Cosmetics.wingsEnabled) drawWings(lines, entry, player.getX(), player.getY(), player.getZ(),
             player.getYaw(), player.age, Cosmetics.wings, Config.ON[34]);
+        if (thirdPerson && Config.ON[75]) drawCape(lines, entry, player.getX(), player.getY(), player.getZ(), player.getYaw(), player.age, Config.color(75));
         if (thirdPerson && Config.ON[58]) drawHeadHalo(lines, entry, player.getX(), player.getY()+player.getHeight()+.28,
             player.getZ(), player.age, Config.color(58), segments);
         if (Config.ON[41]) drawOrbit(lines, entry, player.getX(), player.getY()+.9, player.getZ(), player.age,
@@ -63,6 +65,8 @@ public final class WorldVisuals {
         drawWaves(lines, entry, segments);
         if (Config.ON[72] || Config.ON[73]) drawPlayerOverlays(mc, lines, entry, player);
         if (Config.ON[74]) drawDroppedItems(mc, lines, entry, player);
+        drawPartyMarkers(mc, lines, entry);
+        if (Config.ON[77]) drawGraffiti(lines, entry, mc.world.getRegistryKey().getValue().toString());
 
         // Render equipment advertised by online Borsh friends (their client publishes the state via Firebase).
         for (var other : mc.world.getPlayers()) {
@@ -70,19 +74,100 @@ public final class WorldVisuals {
             Emotes.RemoteStyle style = Emotes.remoteStyle(other);
             if (style == null || !Emotes.remoteVisible(other)) continue;
             if (style.hat()) drawChinaHat(lines, entry, other.getX(), other.getY()+other.getHeight()+.12,
-                other.getZ(), other.age, 0xFFB58BFF, segments, .5f);
+                other.getZ(), other.age, 0xFFFF8B91, segments, .5f);
             if (style.wingsEnabled()) drawWings(lines, entry, other.getX(), other.getY(), other.getZ(),
                 other.getYaw(), other.age, style.wings(), Config.ON[34]);
+            if (style.cape()) drawCape(lines, entry, other.getX(), other.getY(), other.getZ(), other.getYaw(), other.age, 0xFFFF8C92);
             if (style.headHalo()) drawHeadHalo(lines, entry, other.getX(), other.getY()+other.getHeight()+.28,
-                other.getZ(), other.age, 0xFFB58BFF, segments);
+                other.getZ(), other.age, 0xFFFF8B91, segments);
             if (style.halo()) drawHalo(lines, entry, other.getX(), other.getY(), other.getZ(), other.age,
-                0xFFB58BFF, segments, .55);
+                0xFFFF8B91, segments, .55);
             if (style.orbit()) drawOrbit(lines, entry, other.getX(), other.getY()+.9, other.getZ(), other.age,
-                0xFFB58BFF, segments, .62);
+                0xFFFF8B91, segments, .62);
         }
         matrices.pop();
     }
 
+
+    /** Procedural flowing cape made only from original line geometry; no copied cosmetic assets. */
+    private static void drawCape(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z,
+                                 float yaw, int age, int color) {
+        double a = Math.toRadians(yaw);
+        double backX = Math.sin(a), backZ = -Math.cos(a);
+        double sideX = Math.cos(a), sideZ = Math.sin(a);
+        final int columns = 6, rows = 6;
+        double[][][] p = new double[rows + 1][columns + 1][3];
+        for (int r = 0; r <= rows; r++) {
+            double v = r / (double) rows;
+            for (int c = 0; c <= columns; c++) {
+                double u = c / (double) columns - .5;
+                double flutter = Math.sin(age * .10 + c * .72 + r * .38) * (.025 + .075 * v);
+                double sway = Math.sin(age * .045 + r * .5) * .035 * v;
+                p[r][c][0] = x + backX * (.17 + v * (.20 + flutter)) + sideX * u * (.42 + .08 * v) + sideX * sway;
+                p[r][c][1] = y + 1.52 - v * 1.13 + Math.sin(age * .09 + c * .6) * .018 * v;
+                p[r][c][2] = z + backZ * (.17 + v * (.20 + flutter)) + sideZ * u * (.42 + .08 * v) + sideZ * sway;
+            }
+        }
+        for (int r = 0; r <= rows; r++) for (int c = 0; c <= columns; c++) {
+            int shade = rotateColor(color, (c - columns / 2.0) * .055);
+            if (c < columns) line(out, e, p[r][c][0],p[r][c][1],p[r][c][2],p[r][c+1][0],p[r][c+1][1],p[r][c+1][2],withAlpha(shade, 175));
+            if (r < rows) line(out, e, p[r][c][0],p[r][c][1],p[r][c][2],p[r+1][c][0],p[r+1][c][1],p[r+1][c][2],withAlpha(shade, 140));
+        }
+        for (int c = 0; c < columns; c++) line(out,e,p[rows][c][0],p[rows][c][1],p[rows][c][2],p[rows][c+1][0],p[rows][c+1][1],p[rows][c+1][2],withAlpha(0xFFFFFFFF,185));
+    }
+
+    private static void drawGraffiti(VertexConsumer out, MatrixStack.Entry e, String dimension) {
+        long now = System.currentTimeMillis();
+        int[] palette = {0xFFFF8C92,0xFFFF8389,0xFFFF626A,0xFFFFC46B};
+        for (Emotes.GraffitiStamp stamp : Emotes.graffitiStamps()) {
+            if (!dimension.equals(stamp.dimension())) continue;
+            double nx=0,ny=0,nz=0, ux=1,uy=0,uz=0,vx=0,vy=1,vz=0;
+            Direction face=Direction.byId(stamp.face()); nx=face.getOffsetX(); ny=face.getOffsetY(); nz=face.getOffsetZ();
+            if (face==Direction.UP || face==Direction.DOWN) { ux=1;uy=0;uz=0; vx=0;vy=0;vz=1; }
+            else if (face==Direction.EAST || face==Direction.WEST) { ux=0;uy=0;uz=1; vx=0;vy=1;vz=0; }
+            double cx=stamp.x()+.5+nx*.506, cy=stamp.y()+.5+ny*.506, cz=stamp.z()+.5+nz*.506;
+            int color=palette[Math.floorMod(stamp.style(),palette.length)];
+            double fade=Math.max(.2,1.0-(now-stamp.stamp())/(15.0*60_000.0));
+            int alpha=(int)(220*fade);
+            java.util.function.BiFunction<Double,Double,double[]> pt=(u,v)->new double[]{cx+ux*u+vx*v,cy+uy*u+vy*v,cz+uz*u+vz*v};
+            if (stamp.style()==0) {
+                double[] prev=null;
+                for(int i=0;i<=10;i++){double ang=Math.PI*2*i/10.0, rad=i%2==0?.22:.09;double[] q=pt.apply(Math.cos(ang)*rad,Math.sin(ang)*rad);if(prev!=null)line(out,e,prev[0],prev[1],prev[2],q[0],q[1],q[2],withAlpha(color,alpha));prev=q;}
+            } else if (stamp.style()==1) {
+                double[][] heart={{0,-.20},{-.18,-.04},{-.20,.08},{-.13,.19},{0,.09},{.13,.19},{.20,.08},{.18,-.04},{0,-.20}};
+                for(int i=1;i<heart.length;i++){double[] a=pt.apply(heart[i-1][0],heart[i-1][1]),b=pt.apply(heart[i][0],heart[i][1]);line(out,e,a[0],a[1],a[2],b[0],b[1],b[2],withAlpha(color,alpha));}
+            } else if (stamp.style()==2) {
+                double[][] bolt={{.08,.22},{-.08,.02},{.06,.02},{-.08,-.22}};
+                for(int i=1;i<bolt.length;i++){double[] a=pt.apply(bolt[i-1][0],bolt[i-1][1]),b=pt.apply(bolt[i][0],bolt[i][1]);line(out,e,a[0],a[1],a[2],b[0],b[1],b[2],withAlpha(color,alpha));}
+            } else {
+                double[] a=pt.apply(-.18,0), b=pt.apply(.18,0), c=pt.apply(0,-.18), d=pt.apply(0,.18);
+                line(out,e,a[0],a[1],a[2],b[0],b[1],b[2],withAlpha(color,alpha));
+                line(out,e,c[0],c[1],c[2],d[0],d[1],d[2],withAlpha(color,alpha));
+                double[] p0=pt.apply(0,.22),p1=pt.apply(.16,0),p2=pt.apply(0,-.22),p3=pt.apply(-.16,0);
+                line(out,e,p0[0],p0[1],p0[2],p1[0],p1[1],p1[2],withAlpha(color,alpha));
+                line(out,e,p1[0],p1[1],p1[2],p2[0],p2[1],p2[2],withAlpha(color,alpha));
+                line(out,e,p2[0],p2[1],p2[2],p3[0],p3[1],p3[2],withAlpha(color,alpha));
+                line(out,e,p3[0],p3[1],p3[2],p0[0],p0[1],p0[2],withAlpha(color,alpha));
+            }
+        }
+    }
+
+    private static void drawPartyMarkers(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e) {
+        String dimension = mc.world.getRegistryKey().getValue().toString();
+        long now = System.currentTimeMillis();
+        for (Party.Marker marker : Party.markers(dimension)) {
+            double x = marker.x(), y = marker.y(), z = marker.z();
+            double pulse = .48 + Math.sin(now * .006) * .06;
+            int color = marker.local() ? 0xFFFF8C92 : 0xFFFF666D;
+            circle(out, e, x, y + .035, z, pulse, 32, color, 220, now * .0008);
+            circle(out, e, x, y + .045, z, pulse * .62, 24, 0xFFFFFFFF, 150, -now * .0011);
+            line(out, e, x, y + .05, z, x, y + 2.45, z, withAlpha(color, 190));
+            line(out, e, x - .18, y + .18, z, x + .18, y + .18, z, withAlpha(color, 210));
+            line(out, e, x, y + .18, z - .18, x, y + .18, z + .18, withAlpha(color, 210));
+            double topY = y + 2.35 + Math.sin(now * .004) * .08;
+            circle(out, e, x, topY, z, .16, 16, color, 230, now * .0015);
+        }
+    }
 
     private static void drawPlayerOverlays(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e,
                                            net.minecraft.entity.player.PlayerEntity self) {
@@ -160,7 +245,7 @@ public final class WorldVisuals {
         double rx=Math.cos(yr), rz=-Math.sin(yr);
         double bx=-Math.sin(yr), bz=-Math.cos(yr);
         double rootX=x+bx*.22, rootY=y+1.18, rootZ=z+bz*.22;
-        int color=style==2?0xFF53446F:style==1?0xFFB58BFF:0xFF74DDF5;
+        int color=style==2?0xFF6F4446:style==1?0xFFFF8B91:0xFFF5747A;
         for(int side:new int[]{-1,1}) {
             double[][] pts={
                 {0,0,0},{.22,.18,.02},{.48,.35,.035},{.78*spread,.20,.02},

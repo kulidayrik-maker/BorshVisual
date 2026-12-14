@@ -6,7 +6,7 @@ import net.minecraft.text.Text;
 public class EmoteScreen extends Screen {
     private static final int W = 92, H = 56, GAP = 8, COLS = 3;
     private final float[] glow = new float[Emotes.NAMES.length];
-    private static final String[] ICONS = {"☺", "✦", "♫", "★", "▣", "≋"};
+    private static final String[] ICONS = {"☺", "✦", "♫", "★", "▣", "≋", "♥", "↘", "⚡", "➤"};
     public EmoteScreen() { super(Text.literal("Анимации")); }
 
     private int rows() { return (Emotes.NAMES.length + COLS - 1) / COLS; }
@@ -20,8 +20,8 @@ public class EmoteScreen extends Screen {
         for (int i = 0; i < Emotes.NAMES.length; i++) {
             glow[i] += ((hit(mx, my, i) ? 1f : 0f) - glow[i]) * 0.2f;
             int x = x(i), y = y(i) - (int) (glow[i] * 4);
-            Draw.round(c, x - 1, y - 1, W + 2, H + 2, 11, Draw.mix(0xFF2A2A34, 0xFF000000 | Config.color(), glow[i]));
-            Draw.round(c, x, y, W, H, 10, 0xF4101016);
+            Draw.round(c, x - 1, y - 1, W + 2, H + 2, 11, Draw.mix(0xFF342A2A, 0xFF000000 | Config.color(), glow[i]));
+            Draw.round(c, x, y, W, H, 10, 0xF4161010);
             c.drawCenteredTextWithShadow(textRenderer, ICONS[i], x + W / 2, y + 14, 0xFF000000 | Config.color());
             c.drawCenteredTextWithShadow(textRenderer, Emotes.NAMES[i], x + W / 2, y + 36, 0xFFF5F0E6);
         }

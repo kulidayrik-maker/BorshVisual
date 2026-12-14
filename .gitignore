@@ -5,3 +5,9 @@ __pycache__/
 launcher/web-src/node_modules/
 launcher/mod/*.jar
 dist/
+funpay-delivery-items.txt
+auth_server/data/
+*.sqlite3
+*.db
+*.tmp
+*.pending

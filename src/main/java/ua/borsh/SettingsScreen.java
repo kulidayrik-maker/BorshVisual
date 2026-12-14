@@ -23,30 +23,30 @@ public class SettingsScreen extends Screen {
         super.render(c, mx, my, delta);
         int x = left(), y = top(), w = panelW(), accent = 0xFF000000 | Config.color(id);
         Draw.round(c, x - 4, y - 4, w + 8, 226, 16, 0x18000000);
-        Draw.round(c, x, y, w, 218, 14, 0xF5100F18);
-        Draw.round(c, x + 1, y + 1, w - 2, 1, 1, 0x665D52A8);
+        Draw.round(c, x, y, w, 218, 14, 0xF5180F0F);
+        Draw.round(c, x + 1, y + 1, w - 2, 1, 1, 0x66A85256);
         Draw.round(c, x + 16, y + 15, 30, 30, 9, accent);
         c.drawCenteredTextWithShadow(textRenderer, "✦", x + 31, y + 25, 0xFFFFFFFF);
-        c.drawTextWithShadow(textRenderer, "ПАРАМЕТРЫ ФУНКЦИИ", x + 56, y + 15, 0xFF8F899E);
+        c.drawTextWithShadow(textRenderer, "ПАРАМЕТРЫ ФУНКЦИИ", x + 56, y + 15, 0xFF9E898A);
         c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(Config.NAMES[id], w - 80), x + 56, y + 29, 0xFFF4F0FF);
-        Draw.round(c, x + 16, y + 55, w - 32, 1, 1, 0x332D293A);
+        Draw.round(c, x + 16, y + 55, w - 32, 1, 1, 0x333A292A);
 
         int controlY = y + 70;
         if (Config.SLIDER[id] != null) {
             c.drawTextWithShadow(textRenderer, Config.SLIDER[id], x + 20, controlY, 0xFFE5E0F0);
             c.drawTextWithShadow(textRenderer, Math.round(Config.VAL[id] * 100) + "%", x + w - 48, controlY, accent);
             int sx = x + 22, sw = w - 44, sy = controlY + 25;
-            Draw.round(c, sx, sy, sw, 7, 4, 0xFF302D3A);
+            Draw.round(c, sx, sy, sw, 7, 4, 0xFF3A2D2E);
             Draw.round(c, sx, sy, Math.max(7, (int)(sw * Config.VAL[id])), 7, 4, accent);
             Draw.round(c, sx + (int)(sw * Config.VAL[id]) - 5, sy - 4, 15, 15, 7, 0xFFF7F4FF);
-            c.drawTextWithShadow(textRenderer, "МИНИМУМ", sx, sy + 15, 0xFF6F6A7B);
-            c.drawTextWithShadow(textRenderer, "МАКСИМУМ", sx + sw - 54, sy + 15, 0xFF6F6A7B);
+            c.drawTextWithShadow(textRenderer, "МИНИМУМ", sx, sy + 15, 0xFF7B6A6B);
+            c.drawTextWithShadow(textRenderer, "МАКСИМУМ", sx + sw - 54, sy + 15, 0xFF7B6A6B);
             controlY += 61;
         } else {
             c.drawTextWithShadow(textRenderer, "Состояние", x + 20, controlY, 0xFFE5E0F0);
             String status = Config.ON[id] ? "ВКЛЮЧЕНО" : "ВЫКЛЮЧЕНО";
             int pillW = 90;
-            Draw.round(c, x + w - pillW - 18, controlY - 5, pillW, 20, 8, Config.ON[id] ? 0xFF253B32 : 0xFF332832);
+            Draw.round(c, x + w - pillW - 18, controlY - 5, pillW, 20, 8, Config.ON[id] ? 0xFF253B32 : 0xFF332829);
             c.drawCenteredTextWithShadow(textRenderer, status, x + w - pillW / 2 - 18, controlY + 1,
                 Config.ON[id] ? 0xFF9AE6B4 : 0xFFFFA7B5);
             controlY += 35;
@@ -65,9 +65,9 @@ public class SettingsScreen extends Screen {
             controlY += 48;
         }
         int buttonY = y + 176;
-        Draw.round(c, x + 16, buttonY, w - 32, 24, 8, 0xFF24212F);
+        Draw.round(c, x + 16, buttonY, w - 32, 24, 8, 0xFF2F2122);
         c.drawCenteredTextWithShadow(textRenderer, Config.ON[id] ? "ОТКЛЮЧИТЬ ФУНКЦИЮ" : "ВКЛЮЧИТЬ ФУНКЦИЮ", width / 2, buttonY + 8, accent);
-        c.drawCenteredTextWithShadow(textRenderer, "Esc — назад  ·  Изменения сохраняются автоматически", width / 2, y + 205, 0xFF777282);
+        c.drawCenteredTextWithShadow(textRenderer, "Esc — назад  ·  Изменения сохраняются автоматически", width / 2, y + 205, 0xFF827273);
     }
 
     @Override public boolean mouseClicked(double mx, double my, int button) {

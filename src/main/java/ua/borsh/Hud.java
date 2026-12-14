@@ -152,7 +152,7 @@ public class Hud {
                 int boxW = Math.min(250, Math.max(150, MinecraftClient.getInstance().textRenderer.getWidth(n.title) + 26));
                 int x = w - boxW - 8 + (int) ((1f - in) * (boxW + 12));
                 int y = h - 12 - (index + 1) * 42;
-                int bg = withAlpha(0x121019, alpha * 0.96f);
+                int bg = withAlpha(0x191010, alpha * 0.96f);
                 int accent = withAlpha(Config.color(), alpha);
                 Draw.round(c, x, y, boxW, 36, 7, bg);
                 Draw.round(c, x, y + 6, 3, 24, 2, accent);
@@ -186,7 +186,7 @@ public class Hud {
     }
 
     private static void drawGraph(DrawContext c, int x, int y, int w, int h, float[] values, float max, String label, int rgb) {
-        Draw.round(c, x, y, w, h, 6, 0xC9100F18);
+        Draw.round(c, x, y, w, h, 6, 0xC9180F0F);
         c.drawTextWithShadow(MinecraftClient.getInstance().textRenderer, label, x + 5, y + 3, 0xFFF0ECF8);
         int base = y + h - 4, graphH = h - 15, barW = 2, gap = 1;
         for (int i = 0; i < values.length; i++) {
@@ -201,7 +201,7 @@ public class Hud {
     private static void drawCompass(DrawContext c, MinecraftClient mc, int w) {
         int panelW = 144 + (int) (Config.VAL[59] * 76);
         int x = w / 2 - panelW / 2, y = 8;
-        Draw.round(c, x, y, panelW, 29, 7, 0xC9100F18);
+        Draw.round(c, x, y, panelW, 29, 7, 0xC9180F0F);
         Draw.round(c, w / 2 - 1, y + 3, 2, 22, 1, 0xFF000000 | Config.color(59));
         String[] dirs = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
         float[] bearings = {0, 45, 90, 135, 180, -135, -90, -45};
@@ -213,13 +213,13 @@ public class Hud {
             boolean center = Math.abs(delta) < 22.5f;
             c.drawCenteredTextWithShadow(MinecraftClient.getInstance().textRenderer, dirs[i], dx, y + 10,
                 center ? (0xFF000000 | Config.color(59)) : 0xFFAAA5B5);
-            c.fill(dx, y + 5, dx + 1, y + 8, center ? (0xFF000000 | Config.color(59)) : 0xFF625D6E);
+            c.fill(dx, y + 5, dx + 1, y + 8, center ? (0xFF000000 | Config.color(59)) : 0xFF6E5D5E);
         }
     }
 
     private static void drawArmorDurability(DrawContext c, MinecraftClient mc, int w, int h) {
         int x = w - 102, y = h - 34;
-        Draw.round(c, x - 4, y - 4, 100, 31, 6, 0xB9100F18);
+        Draw.round(c, x - 4, y - 4, 100, 31, 6, 0xB9180F0F);
         for (int i = 0; i < 4; i++) {
             ItemStack stack = mc.player.getInventory().armor.get(3 - i);
             int sx = x + i * 23;
@@ -228,7 +228,7 @@ public class Hud {
             if (stack.isDamageable()) {
                 float left = Math.max(0f, (stack.getMaxDamage() - stack.getDamage()) / (float) stack.getMaxDamage());
                 int color = left > .55f ? 0xFF5FBF4A : left > .25f ? 0xFFFFB74D : 0xFFFF5252;
-                Draw.round(c, sx + 1, y + 19, 17, 3, 1, 0xFF3A3542);
+                Draw.round(c, sx + 1, y + 19, 17, 3, 1, 0xFF423536);
                 if (left > 0) Draw.round(c, sx + 1, y + 19, Math.max(1, (int) (17 * left)), 3, 1, color);
             }
         }
@@ -238,7 +238,7 @@ public class Hud {
         float progress = Math.max(0f, Math.min(1f, mc.player.getAttackCooldownProgress(0f)));
         int barW = 72 + (int) (Config.VAL[61] * 72);
         int x = w / 2 - barW / 2, y = h - 14;
-        Draw.round(c, x, y, barW, 7, 3, 0xC9302C38);
+        Draw.round(c, x, y, barW, 7, 3, 0xC9382C2D);
         if (progress > 0) Draw.round(c, x, y, Math.max(2, (int) (barW * progress)), 7, 3, 0xFF000000 | Config.color(61));
         c.drawCenteredTextWithShadow(mc.textRenderer, "ATTACK " + Math.round(progress * 100) + "%", w / 2, y - 11, 0xFFE7E2F2);
     }
@@ -250,7 +250,7 @@ public class Hud {
         int gap = 3 + (int) (attack * (2 + Config.VAL[64] * 5));
         int len = 4 + (int) (Config.VAL[64] * 8);
         int color = mc.targetedEntity != null ? 0xFFFF626E : (0xFF000000 | Config.color(64));
-        int edge = 0xAA09080E;
+        int edge = 0xAA0E0808;
         c.fill(cx - gap - len - 1, cy - 1, cx - gap + 1, cy + 2, edge);
         c.fill(cx + gap - 1, cy - 1, cx + gap + len + 1, cy + 2, edge);
         c.fill(cx - 1, cy - gap - len - 1, cx + 2, cy - gap + 1, edge);
@@ -270,7 +270,7 @@ public class Hud {
         String text = name + "  " + pos.getX() + " " + pos.getY() + " " + pos.getZ();
         int width = Math.min(220, mc.textRenderer.getWidth(text) + 18);
         int x = (w - width) / 2, y = h - ((Config.ON[66] || Config.ON[60]) ? 88 : 58);
-        Draw.round(c, x, y, width, 20, 6, 0xC9100F18);
+        Draw.round(c, x, y, width, 20, 6, 0xC9180F0F);
         c.drawCenteredTextWithShadow(mc.textRenderer, mc.textRenderer.trimToWidth(text, width - 10), w / 2, y + 6, 0xFFF0ECF8);
     }
 
@@ -279,23 +279,23 @@ public class Hud {
         if (stack.isEmpty()) return;
         String name = mc.textRenderer.trimToWidth(stack.getName().getString(), 100);
         int x = w - 126, y = h - 64;
-        Draw.round(c, x, y, 118, 27, 6, 0xB9100F18);
+        Draw.round(c, x, y, 118, 27, 6, 0xB9180F0F);
         c.drawItem(stack, x + 5, y + 5);
         c.drawTextWithShadow(mc.textRenderer, name, x + 27, y + 5, 0xFFF0ECF8);
         if (stack.isDamageable()) {
             int remaining = Math.max(0, stack.getMaxDamage() - stack.getDamage());
-            c.drawTextWithShadow(mc.textRenderer, remaining + " / " + stack.getMaxDamage(), x + 27, y + 16, 0xFF9B95A7);
+            c.drawTextWithShadow(mc.textRenderer, remaining + " / " + stack.getMaxDamage(), x + 27, y + 16, 0xFFA79596);
         } else if (stack.getCount() > 1) {
-            c.drawTextWithShadow(mc.textRenderer, "x" + stack.getCount(), x + 27, y + 16, 0xFF9B95A7);
+            c.drawTextWithShadow(mc.textRenderer, "x" + stack.getCount(), x + 27, y + 16, 0xFFA79596);
         }
     }
 
     private static void indicator(DrawContext c, int x, int y, String label, boolean active) {
-        int bg = active ? 0xD9234935 : 0xB9100F18;
+        int bg = active ? 0xD9234935 : 0xB9180F0F;
         Draw.round(c, x, y, 70, 18, 5, bg);
-        Draw.round(c, x + 5, y + 6, 5, 5, 3, active ? 0xFF69D99A : 0xFF777282);
+        Draw.round(c, x + 5, y + 6, 5, 5, 3, active ? 0xFF69D99A : 0xFF827273);
         c.drawTextWithShadow(MinecraftClient.getInstance().textRenderer, label, x + 15, y + 5,
-            active ? 0xFFBDF5D1 : 0xFF8F899E);
+            active ? 0xFFBDF5D1 : 0xFF9E898A);
     }
 
     private static int withAlpha(int rgb, float alpha) {
@@ -372,22 +372,22 @@ public class Hud {
         int bx = x + (int) slide, by = y;
         int panelW = 158, panelH = Config.ON[69] ? 61 : 48;
         Draw.round(c, bx - 1, by - 1, panelW + 2, panelH + 2, 9, accent);
-        Draw.round(c, bx, by, panelW, panelH, 8, withAlpha(0x121019, targetVisibility * 0.97f));
+        Draw.round(c, bx, by, panelW, panelH, 8, withAlpha(0x191010, targetVisibility * 0.97f));
 
         var tr = mc.textRenderer;
         String name = tr.trimToWidth(t.getName().getString(), 115);
         c.drawTextWithShadow(tr, name, bx + 9, by + 7, withAlpha(0xF5F0E6, targetVisibility));
         String type = t instanceof PlayerEntity ? "Игрок" : t.getType().getName().getString();
-        c.drawTextWithShadow(tr, tr.trimToWidth(type, 92), bx + 9, by + 20, withAlpha(0x9692A3, targetVisibility));
+        c.drawTextWithShadow(tr, tr.trimToWidth(type, 92), bx + 9, by + 20, withAlpha(0xA39293, targetVisibility));
         String hp = String.format(java.util.Locale.ROOT, "%.1f / %.0f HP", t.getHealth(), t.getMaxHealth());
         c.drawTextWithShadow(tr, hp, bx + 9, by + 33, withAlpha(0xF5F0E6, targetVisibility));
         if (Config.ON[69]) {
             String distance = String.format(java.util.Locale.ROOT, "%.1f м", mc.player == null ? 0f : mc.player.distanceTo(t));
-            c.drawTextWithShadow(tr, distance, bx + 9, by + 47, withAlpha(0xB9B2C8, targetVisibility));
+            c.drawTextWithShadow(tr, distance, bx + 9, by + 47, withAlpha(0xC8B2B3, targetVisibility));
         }
 
         int barX = bx + 91, barY = by + 34, barW = 56;
-        Draw.round(c, barX, barY, barW, 5, 2, withAlpha(0x35323E, targetVisibility));
+        Draw.round(c, barX, barY, barW, 5, 2, withAlpha(0x3E3233, targetVisibility));
         int healthColor = health > 0.55f ? 0xFF5FBF4A : health > 0.25f ? 0xFFFFB74D : 0xFFFF5252;
         int fill = Math.max(0, Math.min(barW, (int) (barW * targetHealthBar)));
         if (fill > 0) Draw.round(c, barX, barY, fill, 5, 2, withAlpha(healthColor, targetVisibility));
@@ -407,7 +407,7 @@ public class Hud {
 
     private static int label(DrawContext c, String text, int y) {
         var tr = MinecraftClient.getInstance().textRenderer;
-        Draw.round(c, 6, y, tr.getWidth(text) + 14, 16, 5, 0xB0101014);
+        Draw.round(c, 6, y, tr.getWidth(text) + 14, 16, 5, 0xB0141010);
         c.fill(8, y + 4, 10, y + 12, 0xFF000000 | Config.color());
         int x = 14;
         for (int i = 0; i < text.length(); i++) {
@@ -420,7 +420,7 @@ public class Hud {
     }
 
     private static void key(DrawContext c, String t, KeyBinding k, int x, int y, int w) {
-        Draw.round(c, x, y, w, 20, 4, k.isPressed() ? 0xE0000000 | Config.color() : 0x90101014);
+        Draw.round(c, x, y, w, 20, 4, k.isPressed() ? 0xE0000000 | Config.color() : 0x90141010);
         c.drawCenteredTextWithShadow(MinecraftClient.getInstance().textRenderer, t, x + w / 2, y + 6, 0xFFFFFFFF);
     }
 }

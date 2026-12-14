@@ -22,8 +22,8 @@ public class V17Screen extends Screen {
     }
     private void button(DrawContext c, int mx, int my, int x, int y, int w, int h, String label, boolean selected) {
         boolean hover = hit(mx, my, x, y, w, h);
-        Draw.round(c, x, y, w, h, 7, selected ? 0xFF3B2E55 : hover ? 0xFF302B3D : 0xFF211F2B);
-        if (selected) Draw.round(c, x, y + 3, 2, h - 6, 1, 0xFFB388FF);
+        Draw.round(c, x, y, w, h, 7, selected ? 0xFF552E30 : hover ? 0xFF3D2B2C : 0xFF2B1F20);
+        if (selected) Draw.round(c, x, y + 3, 2, h - 6, 1, 0xFFFF888E);
         c.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(label, w - 12), x + w / 2, y + (h - 8) / 2,
             selected || hover ? 0xFFFFFFFF : 0xFFCEC9D9);
     }
@@ -33,18 +33,18 @@ public class V17Screen extends Screen {
         Draw.snow(c, width, height, 38);
         int x = x(), y = y(), w = panelW(), h = panelH(), accent = 0xFF000000 | Config.color();
         Draw.round(c, x - 4, y - 4, w + 8, h + 8, 16, 0x18000000);
-        Draw.round(c, x, y, w, h, 14, 0xF5100F18);
-        Draw.round(c, x + 1, y + 1, w - 2, 1, 1, 0x665D52A8);
+        Draw.round(c, x, y, w, h, 14, 0xF5180F0F);
+        Draw.round(c, x + 1, y + 1, w - 2, 1, 1, 0x66A85256);
         Draw.round(c, x + 14, y + 12, 32, 32, 9, accent);
         c.drawCenteredTextWithShadow(textRenderer, "BV", x + 30, y + 23, 0xFFFFFFFF);
         c.drawTextWithShadow(textRenderer, "ADVANCED VISUALS", x + 56, y + 14, 0xFFF4F0FF);
-        c.drawTextWithShadow(textRenderer, "Косметика · эффекты · расположение HUD", x + 56, y + 28, 0xFF858090);
+        c.drawTextWithShadow(textRenderer, "Косметика · эффекты · расположение HUD", x + 56, y + 28, 0xFF908081);
         int tabW = (w - 36) / 3;
         for (int i = 0; i < PAGES.length; i++) {
             int bx = x + 14 + i * (tabW + 4), by = y + 53;
             button(c, mx, my, bx, by, tabW, 22, PAGES[i], page == i);
         }
-        Draw.round(c, x + 14, y + 81, w - 28, 1, 1, 0x332D293A);
+        Draw.round(c, x + 14, y + 81, w - 28, 1, 1, 0x333A292A);
 
         if (page == 0) {
             c.drawTextWithShadow(textRenderer, "АУРА", x + 18, y + 96, 0xFFAAA4B6);
@@ -56,7 +56,7 @@ public class V17Screen extends Screen {
             button(c, mx, my, x + 30 + half, y + 137, half, 24, "Сменить крылья", false);
             button(c, mx, my, x + 16, y + 168, half, 24, "Аура: " + (Cosmetics.auraEnabled ? "ВКЛ" : "ВЫКЛ"), Cosmetics.auraEnabled);
             button(c, mx, my, x + 30 + half, y + 168, half, 24, "Крылья: " + (Cosmetics.wingsEnabled ? "ВКЛ" : "ВЫКЛ"), Cosmetics.wingsEnabled);
-            c.drawTextWithShadow(textRenderer, "Косметика полностью открыта", x + 18, y + h - 31, 0xFFB8B0C8);
+            c.drawTextWithShadow(textRenderer, "Косметика полностью открыта", x + 18, y + h - 31, 0xFFC8B0B1);
         } else if (page == 1) {
             c.drawTextWithShadow(textRenderer, "ВЫБЕРИ ЭФФЕКТ УБИЙСТВА", x + 18, y + 96, 0xFFAAA4B6);
             int gap = 8, bw = (w - 44) / 2;
@@ -64,7 +64,7 @@ public class V17Screen extends Screen {
                 int bx = x + 16 + (i % 2) * (bw + gap), by = y + 117 + (i / 2) * 29;
                 button(c, mx, my, bx, by, bw, 23, KILLS[i], i == KillEffects.getSelected());
             }
-            c.drawTextWithShadow(textRenderer, "ЛКМ — выбрать  ·  ПКМ — предпросмотр", x + 18, y + h - 31, 0xFF858090);
+            c.drawTextWithShadow(textRenderer, "ЛКМ — выбрать  ·  ПКМ — предпросмотр", x + 18, y + h - 31, 0xFF908081);
         } else {
             c.drawTextWithShadow(textRenderer, "ВЫБЕРИ ЭЛЕМЕНТ ДЛЯ НАСТРОЙКИ", x + 18, y + 96, 0xFFAAA4B6);
             int gap = 8, bw = (w - 44) / 2;
@@ -79,7 +79,7 @@ public class V17Screen extends Screen {
             button(c, mx, my, x + 32 + bw2 * 2, by, bw2, 22, "↑", false);
             button(c, mx, my, x + 40 + bw2 * 3, by, bw2, 22, "↓", false);
         }
-        c.drawTextWithShadow(textRenderer, "ESC — закрыть", x + w - 91, y + h - 16, 0xFF777282);
+        c.drawTextWithShadow(textRenderer, "ESC — закрыть", x + w - 91, y + h - 16, 0xFF827273);
     }
 
     @Override public boolean mouseClicked(double mx, double my, int b) {

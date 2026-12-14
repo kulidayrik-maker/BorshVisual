@@ -26,22 +26,22 @@ public class HudScreen extends Screen {
     }
 
     @Override public void render(DrawContext c, int mx, int my, float delta) {
-        c.fillGradient(0, 0, width, height, 0xAA080711, 0x880C0A16);
+        c.fillGradient(0, 0, width, height, 0xAA110707, 0x88160A0B);
         int accent = 0xFF000000 | Config.color();
-        Draw.round(c, width / 2 - 150, 12, 300, 34, 11, 0xE914121D);
+        Draw.round(c, width / 2 - 150, 12, 300, 34, 11, 0xE91D1213);
         c.drawCenteredTextWithShadow(textRenderer, "HUD EDITOR  ·  ПЕРЕТАЩИ БЛОКИ", width / 2, 23, 0xFFF2EDFF);
         c.drawCenteredTextWithShadow(textRenderer, "ЛКМ — переместить   ·   ПКМ — сбросить позицию   ·   Esc — выход", width / 2, 54, 0xFFAAA4B5);
         for (int i = 0; i < 4; i++) {
             int[] b = box(i); boolean hover = inside(mx, my, b);
             Draw.round(c, b[0] - 2, b[1] - 2, b[2] + 4, b[3] + 4, 8,
-                drag == i ? 0xAAFFFFFF : hover ? 0x774D456A : 0x55433D59);
-            Draw.round(c, b[0], b[1], b[2], b[3], 6, 0xCC11101A);
+                drag == i ? 0xAAFFFFFF : hover ? 0x776A4547 : 0x55593D3E);
+            Draw.round(c, b[0], b[1], b[2], b[3], 6, 0xCC1A1010);
             Draw.round(c, b[0], b[1], b[2], 2, 1, accent);
             c.drawTextWithShadow(textRenderer, N[i], b[0] + 7, b[1] + 7, 0xFFF4F0FF);
-            c.drawTextWithShadow(textRenderer, i == 0 ? "144 FPS  ·  28 ms" : i == 1 ? "W  A  S  D" : i == 2 ? "Игрок  ♥  20/20" : "◆ ◆ ◆ ◆", b[0] + 7, b[1] + 21, 0xFFAAA4B8);
+            c.drawTextWithShadow(textRenderer, i == 0 ? "144 FPS  ·  28 ms" : i == 1 ? "W  A  S  D" : i == 2 ? "Игрок  ♥  20/20" : "◆ ◆ ◆ ◆", b[0] + 7, b[1] + 21, 0xFFB8A4A5);
         }
-        Draw.round(c, width / 2 - 78, height - 31, 156, 20, 8, 0xAA171520);
-        c.drawCenteredTextWithShadow(textRenderer, "Позиции сохраняются автоматически", width / 2, height - 25, 0xFF8E899A);
+        Draw.round(c, width / 2 - 78, height - 31, 156, 20, 8, 0xAA201516);
+        c.drawCenteredTextWithShadow(textRenderer, "Позиции сохраняются автоматически", width / 2, height - 25, 0xFF9A898A);
     }
 
     @Override public boolean mouseClicked(double mx, double my, int button) {

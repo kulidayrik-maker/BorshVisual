@@ -7,13 +7,13 @@ import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 
 public class MenuScreen extends Screen {
-    private static final String[] TABS = {"Визуал", "Частицы", "HUD", "3D", "Утилиты"};
+    private static final String[] TABS = {"Визуал", "Частицы", "HUD", "3D", "Утилиты", "Party"};
     private static final int[][] GROUPS = {
         {5,6,9,10,11,13,14,24,27,28,31,32,33,34,35,36,37,38},
         {42,43,44,45,46,47,48,49,50,51,52,53,54,56,57},
         {0,1,2,3,4,15,18,20,21,22,23,29,59,60,61,62,63,64,65,66,67,68,69},
-        {7,8,39,40,41,55,58,70,71,72,73,74},
-        {12,16,17,19,25,26,30}
+        {7,8,39,40,41,55,58,70,71,72,73,74,75},
+        {12,16,17,19,25,26,30,76,77}
     };
     private static int tab;
     private final long opened = Util.getMeasuringTimeMs();
@@ -50,28 +50,28 @@ public class MenuScreen extends Screen {
         c.getMatrices().push();
         c.getMatrices().translate(0, (1 - ease) * 18, 0);
         Draw.round(c, x - 5, y - 5, w + 10, h + 10, 17, 0x18000000);
-        Draw.round(c, x, y, w, h, 14, 0xF5100F18);
-        Draw.round(c, x + 1, y + 1, w - 2, 1, 1, 0x665D52A8);
+        Draw.round(c, x, y, w, h, 14, 0xF5180F0F);
+        Draw.round(c, x + 1, y + 1, w - 2, 1, 1, 0x66A85256);
         Draw.round(c, x + 12, y + 12, 34, 34, 10, accent);
         c.drawCenteredTextWithShadow(textRenderer, "BV", x + 29, y + 24, 0xFFFFFFFF);
         c.drawTextWithShadow(textRenderer, "BORSH VISUAL", x + 56, y + 12, 0xFFF5F1FF);
-        c.drawTextWithShadow(textRenderer, "VISUAL CLIENT  •  1.21.4", x + 56, y + 26, 0xFF777184);
+        c.drawTextWithShadow(textRenderer, "VISUAL CLIENT  •  1.21.4", x + 56, y + 26, 0xFF847172);
         int enabled = 0;
         for (boolean b : Config.ON) if (b) enabled++;
-        c.drawTextWithShadow(textRenderer, enabled + " / " + Config.ON.length + " АКТИВНО", x + w - 105, y + 20, 0xFFAAA3BB);
+        c.drawTextWithShadow(textRenderer, enabled + " / " + Config.ON.length + " АКТИВНО", x + w - 105, y + 20, 0xFFBBA3A4);
 
-        int tabW = Math.min(104, (w - 28) / TABS.length);
+        int tabW = Math.min(92, Math.max(30, (w - 48) / TABS.length));
         int tabsX = x + 12;
         for (int i = 0; i < TABS.length; i++) {
             int tx = tabsX + i * (tabW + 4), ty = y + 48;
             boolean selected = i == tab;
             boolean hover = in(mx, my, tx, ty, tabW, 21);
-            Draw.round(c, tx, ty, tabW, 21, 7, selected ? 0xFF29243A : hover ? 0xFF211F2B : 0xFF191821);
+            Draw.round(c, tx, ty, tabW, 21, 7, selected ? 0xFF3A2425 : hover ? 0xFF2B1F20 : 0xFF211818);
             c.drawCenteredTextWithShadow(textRenderer, TABS[i], tx + tabW / 2, ty + 7,
-                selected || hover ? 0xFFFFFFFF : 0xFF858090);
+                selected || hover ? 0xFFFFFFFF : 0xFF908081);
             if (selected) Draw.round(c, tx + tabW / 2 - 12, ty + 19, 24, 2, 1, accent);
         }
-        Draw.round(c, x + 12, y + 72, w - 24, 1, 1, 0x332D293A);
+        Draw.round(c, x + 12, y + 72, w - 24, 1, 1, 0x333A292A);
 
         int[] group = GROUPS[tab];
         int colW = columnsWidth();
@@ -84,14 +84,14 @@ public class MenuScreen extends Screen {
             state[id] += ((Config.ON[id] ? 1f : 0f) - state[id]) * 0.22f;
             boolean hover = in(mx, my, rx, ry, colW, 20);
             if (hover) hint = Config.NAMES[id] + " — " + help(id);
-            Draw.round(c, rx, ry, colW, 20, 7, Config.ON[id] ? 0xFF252132 : hover ? 0xFF201E29 : 0xFF191821);
+            Draw.round(c, rx, ry, colW, 20, 7, Config.ON[id] ? 0xFF322122 : hover ? 0xFF291E1F : 0xFF211818);
             if (Config.ON[id]) Draw.round(c, rx, ry + 4, 2, 12, 1, accent);
             int nameColor = Config.ON[id] ? 0xFFF4F0FF : hover ? 0xFFE0DCEB : 0xFFAAA6B4;
             c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(Config.NAMES[id], colW - 67), rx + 9, ry + 6, nameColor);
-            c.drawTextWithShadow(textRenderer, "•••", rx + colW - 47, ry + 6, 0xFF777282);
-            Draw.round(c, rx + colW - 27, ry + 5, 20, 10, 5, Draw.mix(0xFF35323F, accent, state[id]));
+            c.drawTextWithShadow(textRenderer, "•••", rx + colW - 47, ry + 6, 0xFF827273);
+            Draw.round(c, rx + colW - 27, ry + 5, 20, 10, 5, Draw.mix(0xFF3F3233, accent, state[id]));
             Draw.round(c, rx + colW - 26 + (int)(state[id] * 10), ry + 6, 8, 8, 4,
-                Draw.mix(0xFF898594, 0xFFFFFFFF, state[id]));
+                Draw.mix(0xFF948586, 0xFFFFFFFF, state[id]));
         }
         if (rows() > maxRows) {
             int trackY = contentTop(), trackH = maxRows * rowHeight() - 3;
@@ -101,21 +101,21 @@ public class MenuScreen extends Screen {
             Draw.round(c, x + w - 7, thumbY, 2, thumbH, 1, accent);
         }
         int fy = footerTop();
-        Draw.round(c, x + 12, fy - 5, w - 24, 1, 1, 0x332D293A);
-        c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(hint, w - 28), x + 14, fy + 2, 0xFF898494);
+        Draw.round(c, x + 12, fy - 5, w - 24, 1, 1, 0x333A292A);
+        c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(hint, w - 28), x + 14, fy + 2, 0xFF948485);
         for (int i = 0; i < Config.COLORS.length; i++) {
             int cx = x + 14 + i * 19;
             if (i == Config.theme) Draw.round(c, cx - 2, fy + 18, 18, 18, 9, 0xFFFFFFFF);
             Draw.round(c, cx, fy + 20, 14, 14, 7, 0xFF000000 | Config.COLORS[i]);
         }
-        String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль"};
-        int gap = 5, bw = Math.min(82, Math.max(42, (w - 150 - gap * 4) / 5));
-        int total = bw * 5 + gap * 4;
+        String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль", "Party"};
+        int gap = 4, bw = Math.min(76, Math.max(30, (w - 24 - gap * 5) / 6));
+        int total = bw * 6 + gap * 5;
         int bx0 = x + (w - total) / 2;
         for (int i = 0; i < buttons.length; i++) {
             int bx = bx0 + i * (bw + gap), by = fy + 42;
             boolean hover = in(mx, my, bx, by, bw, 19);
-            Draw.round(c, bx, by, bw, 19, 7, hover ? 0xFF343044 : 0xFF211F2B);
+            Draw.round(c, bx, by, bw, 19, 7, hover ? 0xFF443031 : 0xFF2B1F20);
             c.drawCenteredTextWithShadow(textRenderer, buttons[i], bx + bw / 2, by + 6,
                 hover ? 0xFFFFFFFF : 0xFFB5B0C2);
         }
@@ -144,6 +144,9 @@ public class MenuScreen extends Screen {
             case 72 -> "линии от камеры к другим игрокам";
             case 73 -> "трёхмерные контуры игроков";
             case 74 -> "геометрические маркеры выпавших предметов";
+            case 75 -> "анимированный плащ из собственной 3D-геометрии";
+            case 76 -> "показывает короткие фразы друзей в уведомлениях";
+            case 77 -> "показывает геометрические граффити-метки друзей";
             default -> "включить или открыть параметры";
         };
     }
@@ -151,10 +154,14 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         int x = left(), y = top(), w = panelW(), fy = footerTop();
-        int tabW = Math.min(104, (w - 28) / TABS.length);
+        int tabW = Math.min(92, Math.max(30, (w - 48) / TABS.length));
         for (int i = 0; i < TABS.length; i++) {
             int tx = x + 12 + i * (tabW + 4), ty = y + 48;
-            if (in(mx, my, tx, ty, tabW, 21)) { tab = i; scroll = 0; return true; }
+            if (in(mx, my, tx, ty, tabW, 21)) {
+                if (i == 5) client.setScreen(new PartyScreen());
+                else { tab = i; scroll = 0; }
+                return true;
+            }
         }
         int[] group = GROUPS[tab];
         int colW = columnsWidth(), maxRows = visibleRows();
@@ -173,8 +180,8 @@ public class MenuScreen extends Screen {
             int cx = x + 14 + i * 19;
             if (in(mx, my, cx - 2, fy + 17, 18, 20)) { Config.theme = i; Config.save(); return true; }
         }
-        String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль"};
-        int gap = 5, bw = Math.min(82, Math.max(42, (w - 150 - gap * 4) / 5)), total = bw * 5 + gap * 4;
+        String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль", "Party"};
+        int gap = 4, bw = Math.min(76, Math.max(30, (w - 24 - gap * 5) / 6)), total = bw * 6 + gap * 5;
         int bx0 = x + (w - total) / 2;
         for (int i = 0; i < buttons.length; i++) {
             int bx = bx0 + i * (bw + gap), by = fy + 42;
@@ -184,7 +191,8 @@ public class MenuScreen extends Screen {
                 case 1 -> client.setScreen(new EmoteScreen());
                 case 2 -> client.setScreen(new FriendsScreen());
                 case 3 -> client.setScreen(new NotificationsScreen());
-                default -> client.setScreen(new V17Screen());
+                case 4 -> client.setScreen(new V17Screen());
+                default -> client.setScreen(new PartyScreen());
             }
             return true;
         }

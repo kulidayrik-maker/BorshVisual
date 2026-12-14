@@ -25,14 +25,14 @@ public class NotificationsScreen extends Screen {
         List<Hud.Notification> list = Hud.notifications();
         int x = left(), y = top(), w = panelW(), h = panelH(), accent = 0xFF000000 | Config.color();
         Draw.round(c, x - 4, y - 4, w + 8, h + 8, 16, 0x18000000);
-        Draw.round(c, x, y, w, h, 14, 0xF5100F18);
-        Draw.round(c, x + 1, y + 1, w - 2, 1, 1, 0x665D52A8);
+        Draw.round(c, x, y, w, h, 14, 0xF5180F0F);
+        Draw.round(c, x + 1, y + 1, w - 2, 1, 1, 0x66A85256);
         c.drawTextWithShadow(textRenderer, "✦  УВЕДОМЛЕНИЯ", x + 16, y + 14, accent);
-        c.drawTextWithShadow(textRenderer, list.size() + " событий", x + 16, y + 29, 0xFF858090);
+        c.drawTextWithShadow(textRenderer, list.size() + " событий", x + 16, y + 29, 0xFF908081);
         boolean clearHover = in(mx, my, x + w - 92, y + 12, 76, 22);
-        Draw.round(c, x + w - 92, y + 12, 76, 22, 7, clearHover ? 0xFF3B2633 : 0xFF28212C);
+        Draw.round(c, x + w - 92, y + 12, 76, 22, 7, clearHover ? 0xFF3B2627 : 0xFF2C2122);
         c.drawCenteredTextWithShadow(textRenderer, "Очистить", x + w - 54, y + 20, 0xFFFFA0B1);
-        Draw.round(c, x + 14, y + 48, w - 28, 1, 1, 0x332D293A);
+        Draw.round(c, x + 14, y + 48, w - 28, 1, 1, 0x333A292A);
         int rowH = 25, visible = visibleRows();
         scroll = Math.max(0, Math.min(scroll, Math.max(0, list.size() - visible)));
         for (int i = 0; i < visible; i++) {
@@ -40,19 +40,19 @@ public class NotificationsScreen extends Screen {
             if (index >= list.size()) break;
             Hud.Notification n = list.get(index);
             boolean hover = in(mx, my, x + 12, ry, w - 24, 22);
-            Draw.round(c, x + 12, ry, w - 24, 22, 7, hover ? 0xFF252230 : 0xFF1B1923);
+            Draw.round(c, x + 12, ry, w - 24, 22, 7, hover ? 0xFF302223 : 0xFF231919);
             Draw.round(c, x + 18, ry + 6, 3, 10, 1, accent);
             int textW = Math.max(70, w - 120);
             c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(n.title, textW), x + 28, ry + 3, 0xFFF3EFFA);
-            c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(n.message, textW), x + 28, ry + 12, 0xFF9994A5);
+            c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(n.message, textW), x + 28, ry + 12, 0xFFA59495);
             String time = String.format(java.util.Locale.ROOT, "%tH:%tM", n.createdAt, n.createdAt);
-            c.drawTextWithShadow(textRenderer, time, x + w - 48, ry + 7, 0xFF777282);
+            c.drawTextWithShadow(textRenderer, time, x + w - 48, ry + 7, 0xFF827273);
         }
         if (list.isEmpty()) {
             c.drawCenteredTextWithShadow(textRenderer, "Пока нет уведомлений", width / 2, y + h / 2 - 3, 0xFFAAA4B6);
-            c.drawCenteredTextWithShadow(textRenderer, "Здесь появятся сообщения клиента", width / 2, y + h / 2 + 11, 0xFF6F6A7B);
+            c.drawCenteredTextWithShadow(textRenderer, "Здесь появятся сообщения клиента", width / 2, y + h / 2 + 11, 0xFF7B6A6B);
         }
-        c.drawCenteredTextWithShadow(textRenderer, "Esc — назад  ·  колесо — прокрутка", width / 2, y + h - 18, 0xFF777282);
+        c.drawCenteredTextWithShadow(textRenderer, "Esc — назад  ·  колесо — прокрутка", width / 2, y + h - 18, 0xFF827273);
     }
 
     @Override public boolean mouseClicked(double mx, double my, int button) {

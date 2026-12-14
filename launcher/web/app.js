@@ -46,12 +46,15 @@ const mock = (() => {
   const st = { nick: "Borsh", pet: 1, cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
   const ok = v => new Promise(r => setTimeout(() => r(v), 60));
   return {
-    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "1.8.1-v23.4", skin: window.DEFAULT_SKIN, model: "auto-detect",
+    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "1.8.2-v23.5", skin: window.DEFAULT_SKIN, model: "auto-detect",
       mc_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft", inst_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft\\borsh", mc_found: true,
-      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.7.5-v23.4", installed_mod_version: "1.7.5-v23.4", mod_needs_update: false }),
+      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.7.6-v23.5", installed_mod_version: "1.7.6-v23.5", mod_needs_update: false }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
     account_status: () => ok({required:false,authenticated:true,username:"Demo"}),
+    set_auth_server_url: () => ok({ok:false,error:"Настройка сервера доступна только в установленном лаунчере."}),
+    auth_server_url: () => ok({url:""}),
+    register_account: () => ok({ok:false,error:"Регистрация доступна только в установленном лаунчере."}),
     login_account: () => ok({ok:false,error:"Вход доступен только в установленном лаунчере."}),
     logout_account: () => ok({ok:true}),
     change_account_password: () => ok({ok:false,error:"Смена пароля доступна только в установленном лаунчере."}),
@@ -368,7 +371,7 @@ function renderFriends() {
   if($("#friendLocalCount"))$("#friendLocalCount").textContent=String(count);
   if($("#friendTabCount"))$("#friendTabCount").textContent=String(count);
   if (!count) {
-    list.innerHTML = `<div class="friends-empty"><div class="empty-icon">✦</div><b>Пока нет друзей</b><span>Добавь игрока по его нику Minecraft.</span></div>`;
+    list.innerHTML = `<div class="friends-empty"><div class="empty-icon">✦</div><b>Пока нет друзей</b><span>Добавь друга по персональному коду Borsh.</span></div>`;
     return;
   }
   list.innerHTML = friends.map(name => `
@@ -435,22 +438,44 @@ async function start(a) {
   api = a; paintIcons();
   S = await api.init();
   const gate=$("#accountGate");
-  const gateAccount=$("#gateAccountName");
-  $$("[data-gate-account]").forEach(btn=>btn.onclick=()=>{$$("[data-gate-account]").forEach(x=>x.classList.toggle("active",x===btn));gateAccount.value=btn.dataset.gateAccount;$("#gateError").textContent="";});
+  let gateMode="login";
+  const setGateMode=(mode)=>{
+    gateMode=mode;
+    $("#gateModeLogin").classList.toggle("active",mode==="login");
+    $("#gateModeRegister").classList.toggle("active",mode==="register");
+    $("#gateLicenseWrap").hidden=mode!=="register";
+    $("#gateTitle").textContent=mode==="login"?"С возвращением":"Создай аккаунт";
+    $("#gateSubtitle").textContent=mode==="login"?"Войди в свой аккаунт Borsh Visual.":"Зарегистрируй аккаунт и активируй покупку.";
+    $("#gateLogin").textContent=mode==="login"?"Войти в аккаунт":"Создать аккаунт";
+    $("#gatePassword").autocomplete=mode==="login"?"current-password":"new-password";
+    $("#gateError").textContent="";
+  };
+  $("#gateModeLogin").onclick=()=>setGateMode("login");
+  $("#gateModeRegister").onclick=()=>setGateMode("register");
+  if(api.auth_server_url){const saved=await api.auth_server_url();$("#gateServerUrl").value=saved.url||"";}
   const submitGate=async()=>{
-    const username=gateAccount.value, password=$("#gatePassword").value;
-    $("#gateError").textContent="";$("#gateLogin").disabled=true;$("#gateLogin").textContent="Проверка…";
-    const result=await api.login_account(username,password);
-    $("#gateLogin").disabled=false;$("#gateLogin").textContent="Войти в аккаунт";
-    if(!result||!result.ok){$("#gateError").textContent=(result&&result.error)||"Не удалось войти.";return;}
-    $("#gatePassword").value="";gate.hidden=true;
-    S=await api.init();
-    $("#mcDir").textContent=S.mc_dir+(S.mc_found?"":"  (будет создана)");$("#instDir").textContent=S.inst_dir;
-    renderAccount();await renderProfile();await refreshFriends();
-    toast("Добро пожаловать",`Аккаунт ${result.username} открыт.`);
+    const username=$("#gateAccountName").value.trim(), password=$("#gatePassword").value;
+    const serverUrl=$("#gateServerUrl").value.trim();
+    const button=$("#gateLogin");
+    $("#gateError").textContent="";button.disabled=true;button.textContent=gateMode==="login"?"Входим…":"Создаём аккаунт…";
+    try{
+      const saved=await api.set_auth_server_url(serverUrl);
+      if(!saved||!saved.ok)throw new Error(saved?.error||"Не удалось сохранить адрес сервера.");
+      const result=gateMode==="login"
+        ? await api.login_account(username,password)
+        : await api.register_account(username,password,$("#gateLicense").value.trim());
+      if(!result||!result.ok)throw new Error(result?.error||"Не удалось выполнить операцию.");
+      $("#gatePassword").value="";$("#gateLicense").value="";gate.hidden=true;
+      S=await api.init();
+      $("#mcDir").textContent=S.mc_dir+(S.mc_found?"":"  (будет создана)");$("#instDir").textContent=S.inst_dir;
+      renderAccount();await renderProfile();await refreshFriends();
+      toast(gateMode==="login"?"Вход выполнен":"Аккаунт создан",`Добро пожаловать, ${result.username||username}.`);
+    }catch(error){$("#gateError").textContent=error.message||"Ошибка подключения к серверу аккаунтов.";}
+    finally{button.disabled=false;button.textContent=gateMode==="login"?"Войти в аккаунт":"Создать аккаунт";}
   };
   $("#gateLogin").onclick=submitGate;
-  $("#gatePassword").onkeydown=e=>{if(e.key==="Enter")submitGate();};
+  ["#gatePassword","#gateLicense"].forEach(sel=>$(sel)?.addEventListener("keydown",e=>{if(e.key==="Enter")submitGate();}));
+  setGateMode("login");
   if(S.account_status&&S.account_status.required&&!S.account_status.authenticated){gate.hidden=false;}
   $("#ver").textContent = S.version;
   $("#mcDir").textContent = S.mc_dir + (S.mc_found ? "" : "  (будет создана)");
@@ -523,7 +548,7 @@ async function start(a) {
   $("#nickInput").onkeydown = e => { if (e.key === "Enter") $("#btnNickSave").click(); };
   const addFriend = async () => {
     const field = $("#friendNick"), nick = field.value.trim();
-    if (!nick) return toast("Введи ник друга", "", true);
+    if (!nick) return toast("Введи код друга Borsh", "", true);
     const result = await api.add_friend(nick);
     if (!result.ok) return toast("Не удалось добавить", result.error || "", true);
     friends = result.friends || friends;

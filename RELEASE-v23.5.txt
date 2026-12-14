@@ -1,0 +1,13 @@
+BorshVisual v24.0
+
+This source release includes the Fabric 1.21.4 mod, Windows launcher source, Borsh Account API service, and FunPay one-time activation-code exporter.
+
+Read first:
+- AUTH-SERVER-SETUP.md — deploy the HTTPS account API.
+- FUNPAY-AUTO-DELIVERY.md — generate unique codes and populate FunPay auto-delivery.
+- FRIENDS-SETUP.md — account friends and online cosmetics/Party presence.
+- PULSE-FEATURE-MAP.md — implemented independent features and remaining gaps.
+- UPDATE-v24.0.md — release notes and verification boundaries.
+
+Do not commit account databases, access tokens, BORSH_ADMIN_KEY, or funpay-delivery-items.txt.
+The full Gradle build and Windows launcher package must be validated by GitHub Actions before release.

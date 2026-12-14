@@ -2,29 +2,21 @@
 
 Запуск из исходников:  pip install -r requirements.txt  &&  python borsh_launcher.py
 """
-import base64, glob, hashlib, hmac, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback, webbrowser, http.server, secrets, zipfile
+import base64, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback, webbrowser, http.server, secrets, zipfile
 import urllib.error, urllib.request, urllib.parse, uuid
 from pathlib import Path
 
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "1.8.1-v23.4"
-MOD_BUILD_VERSION = "1.7.5-v23.4"
+APP_VERSION = "2.1.1-v24.1"
+MOD_BUILD_VERSION = "1.8.2-v24.1"
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
 FABRIC_API_URL = f"https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/{FABRIC_API}/fabric-api-{FABRIC_API}.jar"
 UA = f"BorshLauncher/{APP_VERSION}"
 NICK_RE = re.compile(r"^[A-Za-z0-9_]{3,16}$")
-
-# Built-in Borsh Visual owner accounts. Only salted PBKDF2 verifiers are shipped;
-# plaintext passwords are never written to the repository or launcher config.
-ACCOUNT_PBKDF2_ROUNDS = 600_000
-BUILTIN_ACCOUNTS = {
-    "Yarika": {"salt": "TavMH481ZdayuXsKSzWZLA==", "hash": "fpLHkxsjZYppAKV5mUK4wnRMRJYdyS4ukCT6kQi0rgs="},
-    "Artyra": {"salt": "BfqdyqP/hGwy3ad1Pd3+Ng==", "hash": "r3OGvpTeul0KtNd+Sh9qXMIQ+o3eFUxw7hG+t6NZLdk="},
-}
 
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))      # внутри .exe — распакованные ресурсы
 HERE = Path(__file__).resolve().parent
@@ -123,7 +115,7 @@ class Config(dict):
                 "premium_name": "", "premium_uuid": "", "profiles": [],
                 "auth_mode": "offline", "microsoft_name": "", "microsoft_uuid": "",
                 "microsoft_refresh_token_enc": "", "microsoft_client_id": os.getenv("BORSH_MS_CLIENT_ID", ""),
-                "account_profiles": {}, "account_active_nicks": {}, "account_password_overrides": {}, "last_borsh_account": ""}
+                "account_profiles": {}, "account_active_nicks": {}, "last_borsh_account": "", "borsh_api_url": os.getenv("BORSH_API_URL", ""), "borsh_access_token_enc": ""}
 
     def __init__(self):
         super().__init__(self.DEFAULTS)
@@ -182,105 +174,152 @@ class Api:
         self.cfg = Config()
         self._busy = False
         self._lock = threading.Lock()
-        self._account = None
+        self._account = str(self.cfg.get("last_borsh_account", "") or "") if self.cfg.get("borsh_access_token_enc") else None
 
-    # ── Borsh owner accounts ──
-    def account_status(self):
-        name = self._account if self._account in BUILTIN_ACCOUNTS else None
-        return {"required": True, "authenticated": bool(name), "username": name or "", "account_count": len(BUILTIN_ACCOUNTS)}
+    # ── Borsh online account service ──
+    def _api_base(self):
+        return str(self.cfg.get("borsh_api_url", "") or os.getenv("BORSH_API_URL", "")).strip().rstrip("/")
 
-    def _account_password_record(self, username):
-        overrides = self.cfg.get("account_password_overrides")
-        if isinstance(overrides, dict) and isinstance(overrides.get(username), dict):
-            record = overrides[username]
-            if record.get("salt") and record.get("hash"):
-                return record
-        return BUILTIN_ACCOUNTS.get(username)
-
-    def _verify_account_password(self, username, password):
-        record = self._account_password_record(username)
-        if not record or not password or len(str(password)) > 256:
-            return False
+    def set_auth_server_url(self, url):
+        value = str(url or "").strip().rstrip("/")
         try:
-            salt = base64.b64decode(record["salt"], validate=True)
-            expected = base64.b64decode(record["hash"], validate=True)
-            actual = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"), salt,
-                                         ACCOUNT_PBKDF2_ROUNDS, dklen=len(expected))
-            return hmac.compare_digest(actual, expected)
+            u = urllib.parse.urlparse(value)
+            local = u.hostname in ("localhost", "127.0.0.1")
+            if not u.hostname or (u.scheme != "https" and not (u.scheme == "http" and local)) or u.username or u.password or u.query or u.fragment:
+                return {"ok": False, "error": "Укажи HTTPS-адрес сервера Borsh API (HTTP допустим только для localhost)."}
+        except Exception:
+            return {"ok": False, "error": "Некорректный адрес сервера."}
+        old = self._api_base()
+        self.cfg["borsh_api_url"] = value
+        if old and old != value:
+            self.cfg["borsh_access_token_enc"] = ""; self.cfg["last_borsh_account"] = ""; self._account = None
+        return {"ok": bool(self.cfg.save()), "url": value}
+
+    def auth_server_url(self):
+        return {"url": self._api_base()}
+
+    def _auth_request(self, path, payload=None, method=None, auth=True):
+        base = self._api_base()
+        if not base: return {"ok": False, "error": "Сервер аккаунтов не настроен. Введи URL из инструкции Borsh."}
+        headers = {"Content-Type": "application/json", "User-Agent": UA}
+        if auth:
+            token = self._read_borsh_token()
+            if not token: return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
+            headers["Authorization"] = "Bearer " + token
+        data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(base + path, data=data, headers=headers, method=method or ("POST" if data is not None else "GET"))
+        try:
+            with urllib.request.urlopen(req, timeout=15) as response:
+                result = json.loads(response.read().decode("utf-8"))
+                return result if isinstance(result, dict) else {"ok": False, "error": "Некорректный ответ API"}
+        except urllib.error.HTTPError as e:
+            try: result = json.loads(e.read().decode("utf-8"))
+            except Exception: result = {}
+            return {"ok": False, "error": result.get("error") or f"Сервер аккаунтов: HTTP {e.code}"}
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            log("Borsh API request failed", path, type(e).__name__)
+            return {"ok": False, "error": "Не удалось связаться с сервером аккаунтов. Проверь интернет и URL."}
+
+    def _store_borsh_token(self, token):
+        raw = str(token).encode("utf-8")
+        if os.name == "nt":
+            protected = self._dpapi_transform(raw, decrypt=False, entropy_label=b"BorshLauncher-Account-Access-v1")
+        else:
+            # Dev-only fallback; official Windows builds use DPAPI. Restrict config permissions.
+            protected = b"DEV:" + base64.b64encode(raw)
+        self.cfg["borsh_access_token_enc"] = base64.b64encode(protected).decode("ascii")
+
+    def _read_borsh_token(self):
+        value = str(self.cfg.get("borsh_access_token_enc", ""))
+        if not value: return ""
+        try:
+            raw = base64.b64decode(value, validate=True)
+            if raw.startswith(b"DEV:"): return base64.b64decode(raw[4:]).decode("utf-8")
+            if os.name != "nt": return ""
+            return self._dpapi_transform(raw, decrypt=True, entropy_label=b"BorshLauncher-Account-Access-v1").decode("utf-8")
         except Exception as e:
-            log("account verifier error", type(e).__name__)
-            return False
+            log("Borsh token decrypt failed", type(e).__name__); return ""
+
+    def _accept_auth_result(self, result):
+        if not result.get("ok"): return result
+        user = result.get("user") or {}
+        username = str(user.get("username", ""))
+        token = str(result.get("access_token", ""))
+        if not username or len(token) < 30: return {"ok": False, "error": "Сервер вернул неполные данные аккаунта."}
+        self._account = username
+        self._store_borsh_token(token)
+        self.cfg["last_borsh_account"] = username
+        mapping = self.cfg.get("account_profiles") if isinstance(self.cfg.get("account_profiles"), dict) else {}
+        profiles = mapping.get(username) if isinstance(mapping.get(username), list) else []
+        if not profiles: profiles = [str(user.get("game_nick") or username)]
+        clean=[]; seen=set()
+        for item in profiles:
+            n=str(item).strip()
+            if NICK_RE.fullmatch(n) and n.casefold() not in seen: clean.append(n); seen.add(n.casefold())
+        if not clean: clean=[username]
+        mapping[username]=clean; self.cfg["account_profiles"]=mapping
+        active_map=self.cfg.get("account_active_nicks") if isinstance(self.cfg.get("account_active_nicks"),dict) else {}
+        active=str(active_map.get(username, user.get("game_nick") or clean[0]))
+        if active.casefold() not in {x.casefold() for x in clean}: active=clean[0]
+        active_map[username]=active; self.cfg["account_active_nicks"]=active_map
+        self.cfg["profiles"]=clean; self.cfg["nick"]=active
+        self.cfg.save()
+        result.update({"username":username,"nick":active,"friend_code":user.get("friend_code","")})
+        return result
+
+    def account_status(self):
+        if not self._read_borsh_token():
+            return {"required": True, "authenticated": False, "username": "", "server_configured": bool(self._api_base()), "server_url": self._api_base()}
+        result = self._auth_request("/v1/me")
+        if not result.get("ok"):
+            self._account = None
+            return {"required": True, "authenticated": False, "username": "", "server_configured": bool(self._api_base()), "server_url": self._api_base(), "error": result.get("error", "Сессия истекла")}
+        user = result.get("user", {})
+        self._account = str(user.get("username", ""))
+        return {"required": True, "authenticated": bool(self._account), "username": self._account, "server_configured": True, "server_url": self._api_base(), "friend_code": user.get("friend_code", "")}
+
+    def register_account(self, username, password, license_code):
+        username=str(username or "").strip(); password=str(password or ""); license_code=str(license_code or "").strip().upper()
+        if not NICK_RE.fullmatch(username): return {"ok":False,"error":"Логин: 3–16 символов, латиница, цифры и _."}
+        if len(password)<10 or len(password)>128: return {"ok":False,"error":"Пароль должен содержать 10–128 символов."}
+        if not license_code: return {"ok":False,"error":"Введи одноразовый код активации из покупки."}
+        result=self._auth_request("/v1/register",{"username":username,"password":password,"license_code":license_code},auth=False)
+        return self._accept_auth_result(result)
+
+    def create_game_token(self):
+        """Mint a 12-hour token restricted to in-game presence and friend operations."""
+        return self._auth_request("/v1/game-token", {})
 
     def change_account_password(self, current_password, new_password):
-        if self._account not in BUILTIN_ACCOUNTS:
-            return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
-        new_password = str(new_password or "")
-        if not self._verify_account_password(self._account, current_password):
-            return {"ok": False, "error": "Текущий пароль неверный."}
-        if len(new_password) < 10 or len(new_password) > 128:
-            return {"ok": False, "error": "Новый пароль должен содержать от 10 до 128 символов."}
-        salt = secrets.token_bytes(16)
-        digest = hashlib.pbkdf2_hmac("sha256", new_password.encode("utf-8"), salt,
-                                     ACCOUNT_PBKDF2_ROUNDS, dklen=32)
-        overrides = self.cfg.get("account_password_overrides")
-        if not isinstance(overrides, dict): overrides = {}
-        overrides[self._account] = {"salt": base64.b64encode(salt).decode("ascii"),
-                                    "hash": base64.b64encode(digest).decode("ascii")}
-        self.cfg["account_password_overrides"] = overrides
-        if not self.cfg.save():
-            return {"ok": False, "error": "Не удалось сохранить новый пароль локально."}
-        log("Borsh account password changed", self._account)
-        return {"ok": True}
+        new_password=str(new_password or "")
+        if len(new_password)<10 or len(new_password)>128: return {"ok":False,"error":"Новый пароль должен содержать 10–128 символов."}
+        result=self._auth_request("/v1/password",{"current_password":str(current_password or ""),"new_password":new_password})
+        if result.get("ok") and result.get("access_token"):
+            self._store_borsh_token(result["access_token"]); self.cfg.save()
+        return result
 
     def login_account(self, username, password):
-        username = str(username or "").strip()
-        password = str(password or "")
-        if username not in BUILTIN_ACCOUNTS or not self._verify_account_password(username, password):
-            log("Borsh account login rejected", username)
-            return {"ok": False, "error": "Неверный аккаунт или пароль."}
-        self._account = username
-        mapping = self.cfg.get("account_profiles")
-        if not isinstance(mapping, dict):
-            mapping = {}
-        profiles = mapping.get(username)
-        if not isinstance(profiles, list) or not profiles:
-            profiles = [username]
-        clean, seen = [], set()
-        for profile in profiles:
-            profile = str(profile).strip()
-            if NICK_RE.fullmatch(profile) and profile.casefold() not in seen:
-                clean.append(profile); seen.add(profile.casefold())
-        if not clean:
-            clean = [username]
-        mapping[username] = clean
-        self.cfg["account_profiles"] = mapping
-        active_map = self.cfg.get("account_active_nicks")
-        if not isinstance(active_map, dict): active_map = {}
-        active_nick = str(active_map.get(username, ""))
-        if active_nick.casefold() not in {x.casefold() for x in clean}:
-            active_nick = clean[0]
-        active_map[username] = active_nick
-        self.cfg["account_active_nicks"] = active_map
-        self.cfg["last_borsh_account"] = username
-        self.cfg["profiles"] = clean
-        self.cfg["nick"] = active_nick
-        microsoft_still_active = (self.cfg.get("auth_mode") == "microsoft" and self.microsoft_auth_status()["signed_in"])
-        if not microsoft_still_active:
-            self.cfg["auth_mode"] = "offline"
-        if not self.cfg.save():
-            self._account = None
-            return {"ok": False, "error": "Не удалось сохранить профиль аккаунта."}
+        username=str(username or "").strip(); password=str(password or "")
+        result=self._auth_request("/v1/login",{"username":username,"password":password},auth=False)
+        if not result.get("ok"):
+            log("Borsh account login rejected", username, result.get("error", ""))
+            return result
+        accepted=self._accept_auth_result(result)
         log("Borsh account login accepted", username)
-        return {"ok": True, "username": username, "nick": self._current_name(), "friend_code": self.friend_code().get("code", "")}
+        return accepted
 
     def logout_account(self):
-        old = self._account or ""
-        self._account = None
+        old=self._account or ""
+        try: self._auth_request("/v1/logout",{})
+        except Exception: pass
+        self._account=None
+        self.cfg["borsh_access_token_enc"]=""; self.cfg["last_borsh_account"]=""
+        self.cfg.save()
         log("Borsh account logged out", old)
-        return {"ok": True}
+        return {"ok":True}
 
     def _active_account_profiles(self):
-        if self._account not in BUILTIN_ACCOUNTS:
+        if not self._account:
             return list(self.cfg.get("profiles", []))
         mapping = self.cfg.get("account_profiles")
         if not isinstance(mapping, dict):
@@ -306,43 +345,19 @@ class Api:
             name = str(name).strip()
             if NICK_RE.fullmatch(name) and name.casefold() not in seen:
                 clean.append(name); seen.add(name.casefold())
-        if self._account in BUILTIN_ACCOUNTS:
+        if bool(self._account):
             mapping = self.cfg.get("account_profiles")
             if not isinstance(mapping, dict): mapping = {}
             mapping[self._account] = clean
             self.cfg["account_profiles"] = mapping
         self.cfg["profiles"] = clean
 
-    @staticmethod
-    def _decode_friend_code(code):
-        # Base64url payload is case-sensitive; only the checksum is normalized.
-        code = str(code or "").strip()
-        if code[:4].casefold() == "bv1-":
-            code = "BV1-" + code[4:]
-        match = re.fullmatch(r"BV1-([A-Za-z0-9_-]+)-([A-Fa-f0-9]{8})", code)
-        if not match:
-            return None
-        payload, checksum = match.groups()
-        if not hmac.compare_digest(hashlib.sha256(payload.encode("ascii")).hexdigest()[:8].upper(), checksum.upper()):
-            return None
-        try:
-            raw = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
-            data = json.loads(raw.decode("utf-8"))
-            account, nick = str(data.get("a", "")), str(data.get("n", ""))
-            if account not in BUILTIN_ACCOUNTS or not NICK_RE.fullmatch(nick):
-                return None
-            return {"account": account, "nick": nick}
-        except Exception:
-            return None
-
     def friend_code(self):
-        if self._account not in BUILTIN_ACCOUNTS:
-            return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
-        data = {"a": self._account, "n": self._current_name()}
-        raw = json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
-        payload = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-        checksum = hashlib.sha256(payload.encode("ascii")).hexdigest()[:8].upper()
-        return {"ok": True, "code": f"BV1-{payload}-{checksum}", "username": self._account, "nick": self._current_name()}
+        if not self._account: return {"ok":False,"error":"Сначала войди в аккаунт Borsh."}
+        result=self._auth_request("/v1/me")
+        if not result.get("ok"): return result
+        user=result.get("user",{})
+        return {"ok":True,"code":user.get("friend_code",""),"username":user.get("username",self._account),"nick":user.get("game_nick",self._current_name())}
 
     # ── пути ──
     def _mc(self) -> Path:
@@ -529,7 +544,7 @@ class Api:
             return "error"
 
     @staticmethod
-    def _dpapi_transform(data: bytes, decrypt=False) -> bytes:
+    def _dpapi_transform(data: bytes, decrypt=False, entropy_label=b"BorshLauncher-Microsoft-Refresh-v1") -> bytes:
         """Protect refresh tokens with Windows DPAPI, bound to the current Windows user."""
         if os.name != "nt":
             raise RuntimeError("Microsoft-токены защищаются Windows DPAPI; запусти лаунчер в Windows.")
@@ -542,8 +557,8 @@ class Api:
         raw = ctypes.create_string_buffer(data)
         in_blob = DATA_BLOB(len(data), ctypes.cast(raw, ctypes.POINTER(ctypes.c_ubyte)))
         out_blob = DATA_BLOB()
-        entropy_raw = ctypes.create_string_buffer(b"BorshLauncher-Microsoft-Refresh-v1")
-        entropy = DATA_BLOB(len(b"BorshLauncher-Microsoft-Refresh-v1"), ctypes.cast(entropy_raw, ctypes.POINTER(ctypes.c_ubyte)))
+        entropy_raw = ctypes.create_string_buffer(entropy_label)
+        entropy = DATA_BLOB(len(entropy_label), ctypes.cast(entropy_raw, ctypes.POINTER(ctypes.c_ubyte)))
         if decrypt:
             ok = crypt32.CryptUnprotectData(ctypes.byref(in_blob), None, ctypes.byref(entropy), None, None, 1, ctypes.byref(out_blob))
         else:
@@ -578,61 +593,37 @@ class Api:
         return self._inst() / "config" / "borshfriends.txt"
 
     def friends(self):
-        path = self._friends_file()
-        try:
-            if not path.exists():
-                return {"ok": True, "friends": []}
-            result, seen = [], set()
-            for line in path.read_text(encoding="utf-8").splitlines():
-                nick = line.strip()
-                key = nick.lower()
-                if NICK_RE.fullmatch(nick) and key not in seen:
-                    result.append(nick)
-                    seen.add(key)
-            result.sort(key=str.casefold)
-            return {"ok": True, "friends": result}
-        except (OSError, UnicodeError) as e:
-            log("friends read failed", e)
-            return {"ok": False, "error": "Не удалось прочитать список друзей"}
+        if not self._account: return {"ok":False,"error":"Сначала войди в аккаунт Borsh."}
+        result=self._auth_request("/v1/friends")
+        if not result.get("ok"): return result
+        entries=result.get("friends",[])
+        nicks=[]
+        for entry in entries:
+            if isinstance(entry,dict): nick=str(entry.get("game_nick") or entry.get("username") or "")
+            else: nick=str(entry)
+            if NICK_RE.fullmatch(nick) and nick.casefold() not in {x.casefold() for x in nicks}: nicks.append(nick)
+        self._write_friends(nicks)
+        return {"ok":True,"friends":nicks,"friend_accounts":entries,"friend_code":result.get("friend_code", "")}
 
-    def add_friend(self, nick):
-        raw = str(nick or "").strip()
-        token_data = None
-        if raw.upper().startswith("BV1-"):
-            if self._account not in BUILTIN_ACCOUNTS:
-                return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
-            token_data = self._decode_friend_code(raw)
-            if not token_data:
-                return {"ok": False, "error": "Код друга неверный или повреждён. Скопируй его заново."}
-            nick = token_data["nick"]
-            if token_data["account"] == self._account and nick.casefold() == self._current_name().casefold():
-                return {"ok": False, "error": "Нельзя добавить свой собственный код."}
-        else:
-            nick = raw
-        if not NICK_RE.fullmatch(nick):
-            return {"ok": False, "error": "Вставь код Borsh (BV1-...) или игровой ник Minecraft."}
-        if nick.casefold() == str(self.cfg["nick"]).casefold():
-            return {"ok": False, "error": "Нельзя добавить самого себя"}
-        current = self.friends()
-        if not current["ok"]:
-            return current
-        if any(n.casefold() == nick.casefold() for n in current["friends"]):
-            return {"ok": False, "error": "Этот игрок уже в друзьях"}
-        result = self._write_friends(current["friends"] + [nick])
+    def add_friend(self, code):
+        raw=str(code or "").strip().upper()
+        if not self._account: return {"ok":False,"error":"Сначала войди в аккаунт Borsh."}
+        if not re.fullmatch(r"BV-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}", raw):
+            return {"ok":False,"error":"Нужен персональный код друга вида BV-XXXX-XXXX-XXXX. Игровой ник не является кодом аккаунта."}
+        result=self._auth_request("/v1/friends",{"code":raw})
         if result.get("ok"):
-            result["added_nick"] = nick
-            result["friend_account"] = token_data["account"] if token_data else ""
+            current=self.friends()
+            result["friends"]=current.get("friends",[])
+            result["added_nick"]=(result.get("friend") or {}).get("game_nick", "")
         return result
 
     def remove_friend(self, nick):
-        nick = str(nick).strip()
-        current = self.friends()
-        if not current["ok"]:
-            return current
-        updated = [n for n in current["friends"] if n.casefold() != nick.casefold()]
-        if len(updated) == len(current["friends"]):
-            return {"ok": False, "error": "Игрок не найден в списке"}
-        return self._write_friends(updated)
+        nick=str(nick or "").strip()
+        if not self._account: return {"ok":False,"error":"Сначала войди в аккаунт Borsh."}
+        if not nick: return {"ok":False,"error":"Укажи аккаунт друга."}
+        result=self._auth_request("/v1/friends/"+urllib.parse.quote(nick),method="DELETE")
+        if result.get("ok"): result["friends"]=self.friends().get("friends",[])
+        return result
 
     def _write_friends(self, names):
         path = self._friends_file()
@@ -697,14 +688,14 @@ class Api:
             self.cfg["premium_uuid"] = self.cfg["premium_name"] = ""
         self.cfg["nick"] = nick
         self.cfg["auth_mode"] = "offline"
-        profiles = self._active_account_profiles() if self._account in BUILTIN_ACCOUNTS else list(self.cfg.get("profiles", []))
+        profiles = self._active_account_profiles() if bool(self._account) else list(self.cfg.get("profiles", []))
         existing = next((n for n in profiles if str(n).casefold() == nick.casefold()), None)
         if existing is None:
             profiles.append(nick)
         elif existing != nick:
             profiles[profiles.index(existing)] = nick
         self.cfg["profiles"] = profiles
-        if self._account in BUILTIN_ACCOUNTS:
+        if bool(self._account):
             self._save_active_account_profiles(profiles)
             active_map = self.cfg.get("account_active_nicks")
             if not isinstance(active_map, dict): active_map = {}
@@ -716,7 +707,7 @@ class Api:
         return {"ok": True, "nick": nick, "restart_required": True}
 
     def profiles(self):
-        names = self._active_account_profiles() if self._account in BUILTIN_ACCOUNTS else list(self.cfg.get("profiles", []))
+        names = self._active_account_profiles() if bool(self._account) else list(self.cfg.get("profiles", []))
         microsoft_name = str(self.cfg.get("microsoft_name", ""))
         active_microsoft = self.cfg.get("auth_mode") == "microsoft" and bool(microsoft_name)
         rows = [{"nick": n, "active": (not active_microsoft and n.casefold() == self.cfg["nick"].casefold()),
@@ -837,7 +828,7 @@ class Api:
 
     def add_profile(self, nick):
         nick = str(nick).strip()
-        if self._account not in BUILTIN_ACCOUNTS:
+        if not self._account:
             return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
         if not NICK_RE.fullmatch(nick):
             return {"ok": False, "error": "Ник: 3–16 символов, латиница, цифры и _"}
@@ -852,16 +843,18 @@ class Api:
 
     def select_profile(self, nick):
         nick = str(nick).strip()
-        profiles = self._active_account_profiles() if self._account in BUILTIN_ACCOUNTS else list(self.cfg.get("profiles", []))
+        profiles = self._active_account_profiles() if bool(self._account) else list(self.cfg.get("profiles", []))
         found = next((n for n in profiles if str(n).casefold() == nick.casefold()), None)
         if not found:
             return {"ok": False, "error": "Профиль не найден в текущем аккаунте."}
-        if self._account in BUILTIN_ACCOUNTS:
+        if bool(self._account):
             active_map = self.cfg.get("account_active_nicks")
             if not isinstance(active_map, dict): active_map = {}
             active_map[self._account] = found
             self.cfg["account_active_nicks"] = active_map
         self.cfg["nick"] = found
+        if self._account:
+            self._auth_request("/v1/me/profile", {"game_nick": found}, method="POST")
         self.cfg["auth_mode"] = "offline"
         self.cfg["premium_name"] = self.cfg["premium_uuid"] = ""
         if not self.cfg.save():
@@ -871,7 +864,7 @@ class Api:
 
     def remove_profile(self, nick):
         nick = str(nick).strip()
-        profiles = self._active_account_profiles() if self._account in BUILTIN_ACCOUNTS else list(self.cfg.get("profiles", []))
+        profiles = self._active_account_profiles() if bool(self._account) else list(self.cfg.get("profiles", []))
         if nick.casefold() == self.cfg["nick"].casefold():
             return {"ok": False, "error": "Нельзя удалить активный профиль"}
         updated = [n for n in profiles if n.casefold() != nick.casefold()]
@@ -1041,6 +1034,24 @@ class Api:
             subprocess.Popen(["xdg-open", str(p)])
         return True
 
+    def _export_account_to_game(self):
+        cfg_dir=self._inst()/"config"; cfg_dir.mkdir(parents=True,exist_ok=True)
+        friends=self.friends() if self._account else {"friends":[]}
+        game_session=self.create_game_token() if self._account else {"ok":False}
+        data={"apiUrl":self._api_base(),"accessToken":game_session.get("access_token", "") if game_session.get("ok") else "",
+              "username":self._account or "", "gameNick":self._current_name(),
+              "friendCode":friends.get("friend_code", "") if friends.get("ok") else "",
+              "tokenExpiresIn":game_session.get("expires_in", 0) if game_session.get("ok") else 0}
+        if self._account:
+            self._auth_request("/v1/me/profile", {"game_nick": self._current_name()}, method="POST")
+        target=cfg_dir/"borshvisual-account.json"; tmp=target.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
+        try: os.chmod(tmp, 0o600)
+        except OSError: pass
+        os.replace(tmp,target)
+        names=friends.get("friends",[]) if friends.get("ok") else []
+        self._write_friends(names)
+
     # ── запуск игры ──
     def _emit(self, **evt):
         try:
@@ -1049,8 +1060,11 @@ class Api:
             log("emit failed", e)
 
     def launch(self):
-        if self._account not in BUILTIN_ACCOUNTS:
+        if not self._account:
             return {"ok": False, "error": "Сначала войди в аккаунт Borsh."}
+        account_check = self.account_status()
+        if not account_check.get("authenticated"):
+            return {"ok": False, "error": account_check.get("error") or "Сессия Borsh истекла. Войди снова."}
         with self._lock:
             if self._busy:
                 return {"ok": False, "error": "Уже запускается"}
@@ -1081,6 +1095,7 @@ class Api:
             (inst / "mods").mkdir(exist_ok=True); (inst / "config").mkdir(exist_ok=True); (inst / "logs").mkdir(exist_ok=True)
             self._sync_servers_dat("before launch")
             self._sync_saves("before launch")
+            self._export_account_to_game()
             text = ["Minecraft"]
             self._emit(state="progress", text="Ищу Minecraft", pct=2)
 
@@ -1221,7 +1236,7 @@ def main():
     DATA.mkdir(parents=True, exist_ok=True)
     api = Api()
     win = webview.create_window("Borsh Launcher", str(WEB / "index.html"), js_api=api, width=1180, height=700,
-                                resizable=False, frameless=True, easy_drag=False, background_color="#0b0a14", text_select=False)
+                                resizable=False, frameless=True, easy_drag=False, background_color="#0e0b0c", text_select=False)
     api._window = win
     webview.start(debug="--debug" in sys.argv)
 

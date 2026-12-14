@@ -12,7 +12,7 @@ import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
 
 public class Borsh implements ClientModInitializer {
-    public static KeyBinding zoom, menu;
+    public static KeyBinding zoom, menu, partyMarker, phraseKey, graffitiKey;
     private boolean wasGround = true;
     private float lastHealth = -1f;
     private net.minecraft.entity.LivingEntity lastTrackedTarget;
@@ -46,8 +46,14 @@ public class Borsh implements ClientModInitializer {
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "Borsh Visual"));
         zoom = KeyBindingHelper.registerKeyBinding(new KeyBinding("Зум",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, "Borsh Visual"));
+        partyMarker = KeyBindingHelper.registerKeyBinding(new KeyBinding("Поставить Party-метку",
+            InputUtil.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, "Borsh Visual"));
         KeyBinding emote = KeyBindingHelper.registerKeyBinding(new KeyBinding("Анимации",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "Borsh Visual"));
+        phraseKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Быстрые фразы",
+            InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_P, "Borsh Visual"));
+        graffitiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Граффити",
+            InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "Borsh Visual"));
         HudRenderCallback.EVENT.register((ctx, tick) -> Hud.render(ctx));
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(WorldVisuals::render);
 
@@ -67,17 +73,10 @@ public class Borsh implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            while (menu.wasPressed()) {
-                if (mc.currentScreen == null) {
-                    mc.setScreen(new MenuScreen());
-                } else if (mc.currentScreen instanceof BorshTitle) {
-                    mc.setScreen(new MenuScreen());
-                } else if (mc.currentScreen instanceof MenuScreen || mc.currentScreen instanceof FriendsScreen ||
-                           mc.currentScreen instanceof EmoteScreen || mc.currentScreen instanceof SettingsScreen ||
-                           mc.currentScreen instanceof HudScreen || mc.currentScreen instanceof V17Screen ||
-                           mc.currentScreen instanceof NotificationsScreen) {
-                    mc.setScreen(null);
-                }
+            // Right Shift is handled by KeyboardMenuMixin for every screen, including focused text inputs.
+            while (menu.wasPressed()) { }
+            while (partyMarker.wasPressed()) {
+                if (mc.currentScreen == null && mc.player != null && mc.world != null) Party.markCurrentTarget(mc);
             }
             if (mc.currentScreen != null && mc.currentScreen.getClass() == net.minecraft.client.gui.screen.TitleScreen.class) mc.setScreen(new BorshTitle());
             if (mc.player == null || mc.world == null || mc.isPaused()) return;
@@ -99,6 +98,8 @@ public class Borsh implements ClientModInitializer {
             KillEffects.tick(mc);
             Cosmetics.tick(mc);
             while (emote.wasPressed()) mc.setScreen(new EmoteScreen());
+            while (phraseKey.wasPressed()) mc.setScreen(new PhraseScreen());
+            while (graffitiKey.wasPressed()) mc.setScreen(new GraffitiScreen());
             Emotes.tick(mc);
             var p = mc.player;
             if (lastHealth < 0) lastHealth = p.getHealth();
@@ -150,6 +151,20 @@ public class Borsh implements ClientModInitializer {
                     p.getX() + rnd() * 18, p.getY() + Math.random() * 3, p.getZ() + rnd() * 18, 0, 0.01, 0);
             wasGround = p.isOnGround();
         });
+    }
+
+    public static void toggleMenuHotkey() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.currentScreen == null || mc.currentScreen instanceof BorshTitle) {
+            mc.setScreen(new MenuScreen());
+            return;
+        }
+        if (mc.currentScreen instanceof MenuScreen || mc.currentScreen instanceof FriendsScreen ||
+            mc.currentScreen instanceof EmoteScreen || mc.currentScreen instanceof SettingsScreen ||
+            mc.currentScreen instanceof HudScreen || mc.currentScreen instanceof V17Screen ||
+            mc.currentScreen instanceof NotificationsScreen || mc.currentScreen instanceof PartyScreen) {
+            mc.setScreen(null);
+        }
     }
 
     private static void particle(MinecraftClient mc, net.minecraft.entity.player.PlayerEntity p, net.minecraft.particle.ParticleEffect type, double vx, double vy, double vz) {

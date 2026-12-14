@@ -13,7 +13,7 @@ public final class Pose {
     public float ux, uy;    // сдвиг верха: голова, торс, руки
     public float lx, ly;    // сдвиг ног
 
-    public static final int COUNT = 6;
+    public static final int COUNT = 10;
 
     public void reset() {
         hp = hy = hr = bp = by = br = 0;
@@ -43,6 +43,10 @@ public final class Pose {
             case 3 -> cheer(t);
             case 4 -> robot(t);
             case 5 -> floss(t);
+            case 6 -> heart(t);
+            case 7 -> bow(t);
+            case 8 -> rock(t);
+            case 9 -> salute(t);
             default -> { }
         }
     }
@@ -147,4 +151,48 @@ public final class Pose {
         uy += 0.5f * sin(2 * w);
         ly += 0.5f * sin(2 * w);
     }
+    /** Руки складываются перед грудью в жест-сердце. */
+    private void heart(float t) {
+        float pulse = 1f + .07f * sin(t * 7f);
+        rap = -.88f; lap = -.88f;
+        rar = 1.12f * pulse; lar = -1.12f * pulse;
+        ray = -.20f; lay = .20f;
+        rlr = -.42f; llr = .42f;
+        hp = -.08f; hy = .04f * sin(t * 2f);
+        lean(.025f * sin(t * 3f));
+    }
+
+    /** Короткий вежливый поклон с плавным возвратом. */
+    private void bow(float t) {
+        float phase = Math.floorMod((int)(t * 2.4f), 3);
+        float local = (t * 2.4f) % 1f;
+        float dip = phase == 1 ? smooth(local) : phase == 2 ? 1f - smooth(local) : 0f;
+        lean(.42f * dip);
+        hp = .14f * dip;
+        rap = -.12f - .22f * dip; lap = -.12f - .22f * dip;
+        rar = .08f; lar = -.08f;
+        rlp = .16f * dip; llp = .16f * dip;
+    }
+
+    /** Рок-жест: одна рука поднята, корпус слегка качается. */
+    private void rock(float t) {
+        float sway = sin(t * 5.2f);
+        rap = -.25f; lap = -.38f;
+        rar = 2.65f + .12f * sin(t * 8f);
+        lar = -.62f;
+        rlr = .18f; llr = -.16f;
+        hy = .12f * sway; hr = -.08f * sway;
+        lean(.06f * sway);
+        lx = .7f * sway;
+    }
+
+    /** Салютует правой рукой, голова поворачивается к зрителю. */
+    private void salute(float t) {
+        float wave = sin(t * 10f);
+        rap = -.95f; rar = 2.25f + .18f * wave; ray = -.12f;
+        lap = .10f; lar = -.12f;
+        hy = .10f * sin(t * 2f); hp = -.06f;
+        lean(.025f * sin(t * 3f));
+    }
+
 }

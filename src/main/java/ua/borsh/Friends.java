@@ -65,5 +65,17 @@ public class Friends {
         }
     }
 
+    /** Replace the local cache with the authoritative account-server friend list. */
+    public static synchronized void replace(Collection<String> names) {
+        Map<String, String> next = new LinkedHashMap<>();
+        if (names != null) for (String value : names) {
+            String n = value == null ? "" : value.trim();
+            if (NICK.matcher(n).matches()) next.putIfAbsent(n.toLowerCase(Locale.ROOT), n);
+        }
+        if (!LIST.equals(next)) {
+            LIST.clear(); LIST.putAll(next); save(); Emotes.friendsChanged();
+        }
+    }
+
     public static synchronized List<String> names() { return new ArrayList<>(LIST.values()); }
 }
