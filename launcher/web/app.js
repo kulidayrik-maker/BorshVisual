@@ -31,14 +31,14 @@ function paintIcons(root = document) {
 
 const ANIMS = [["idle", "Стойка"], ["walk", "Ходьба"], ["run", "Бег"], ["wave", "Привет"], ["fly", "Полёт"], ["crouch", "Присед"]];
 const COSMETICS = [
-  { id: 0, icon: "○", name: "Без эффекта", desc: "Обычный внешний вид" },
-  { id: 1, icon: "◉", name: "Гало", desc: "Светящееся кольцо над головой" },
-  { id: 2, icon: "✧", name: "Крылья", desc: "Две светящиеся дуги за спиной" },
-  { id: 3, icon: "♨", name: "Аура", desc: "Мягкое пламя вокруг персонажа" },
-  { id: 4, icon: "♥", name: "Сердца", desc: "Летающие сердечки" },
-  { id: 5, icon: "⚡", name: "Искры", desc: "Электрические вспышки" },
+  { id: 0, icon: "○", asset: "assets/cosmetics/none.svg", name: "Без эффекта", desc: "Обычный внешний вид" },
+  { id: 1, icon: "◉", asset: "assets/cosmetics/halo.svg", name: "Гало", desc: "Светящееся кольцо над головой" },
+  { id: 2, icon: "✧", asset: "assets/cosmetics/wings.svg", name: "Крылья", desc: "Две светящиеся дуги за спиной" },
+  { id: 3, icon: "♨", asset: "assets/cosmetics/aura.svg", name: "Аура", desc: "Мягкое пламя вокруг персонажа" },
+  { id: 4, icon: "♥", asset: "assets/cosmetics/hearts.svg", name: "Сердца", desc: "Летающие сердечки" },
+  { id: 5, icon: "⚡", asset: "assets/cosmetics/sparks.svg", name: "Искры", desc: "Электрические вспышки" },
 ];
-COSMETICS.forEach((x,i) => { x.category = i === 2 ? "wings" : i === 0 ? "all" : "halo"; x.rarity = i === 0 ? "БАЗОВАЯ" : i === 2 ? "ЛЕГЕНДАРНАЯ" : "ЭПИЧЕСКАЯ"; });
+COSMETICS.forEach((x,i) => { x.category = i === 2 ? "wings" : [4,5].includes(i) ? "trail" : i === 0 ? "all" : "halo"; x.rarity = i === 0 ? "БАЗОВАЯ" : i === 2 ? "ЛЕГЕНДАРНАЯ" : "ЭПИЧЕСКАЯ"; });
 let api = null, S = null, started = false, busy = false, toastTimer = 0;
 
 /* ───────── демо-бэкенд (когда открыто не в лаунчере) ───────── */
@@ -88,10 +88,12 @@ const fmtTime = s => `${Math.floor(s / 3600)}ч ${Math.floor(s % 3600 / 60)}м`;
 function drawAvatar(src) {
   const img = new Image();
   img.onload = () => {
-    const c = $("#avatar"), x = c.getContext("2d");
-    x.imageSmoothingEnabled = false; x.clearRect(0, 0, 8, 8);
-    x.drawImage(img, 8, 8, 8, 8, 0, 0, 8, 8);
-    x.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8);
+    [$("#avatar"), $("#avatarSkinThumb")].filter(Boolean).forEach(c => {
+      const x = c.getContext("2d");
+      x.imageSmoothingEnabled = false; x.clearRect(0, 0, c.width, c.height);
+      x.drawImage(img, 8, 8, 8, 8, 0, 0, c.width, c.height);
+      x.drawImage(img, 40, 8, 8, 8, 0, 0, c.width, c.height);
+    });
   };
   img.src = src;
 }
@@ -184,10 +186,10 @@ async function applySkin(skin, model) {
 
 function setView(v) {
   $("#app").dataset.view = v;
-  const skinCanvas=$("#skinCanvas"), accountPreview=$("#accountPreview"), stage=$("#stage");
-  if(v==="accounts" && skinCanvas.parentElement!==accountPreview) accountPreview.appendChild(skinCanvas);
-  else if(v!=="accounts" && skinCanvas.parentElement!==stage) stage.appendChild(skinCanvas);
-  requestAnimationFrame(()=>{const host=v==="accounts"?accountPreview:stage;if(host&&host.clientWidth>0&&host.clientHeight>0)BorshViewer.resize(host.clientWidth,host.clientHeight);});
+  const skinCanvas=$("#skinCanvas"), accountPreview=$("#accountPreview"), catalogPreview=$("#catalogPreviewModel"), stage=$("#stage");
+  const host = v === "accounts" ? accountPreview : v === "cosmetics" ? catalogPreview : stage;
+  if (host && skinCanvas.parentElement !== host) host.appendChild(skinCanvas);
+  requestAnimationFrame(()=>{if(host&&host.clientWidth>0&&host.clientHeight>0)BorshViewer.resize(host.clientWidth,host.clientHeight);});
   $$(".nav[data-view]").forEach(b => b.classList.toggle("active", b.dataset.view === v));
   if (v === "friends") refreshFriends();
   if (v === "cosmetics") { renderCosmetics(); renderCatalog(); }
@@ -213,7 +215,7 @@ function renderCatalog() {
   });
   if ($("#cosmeticSort")?.value === "az") items.sort((a,b) => a.name.localeCompare(b.name,"ru"));
   $("#catalogCount").textContent = `${items.length} предметов`;
-  grid.innerHTML = items.map(x => `<button class="cosmetic-card${x.id===S.cosmetic?" equipped":""}${x.id===catalogSelected?" focused":""}" data-id="${x.id}"><span class="cosmetic-art art-${x.id}">${escapeHtml(x.icon)}</span><span class="cosmetic-rarity">${x.rarity}</span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.desc)}</small><span class="cosmetic-card-foot">${x.id===S.cosmetic?"✓ Надето":"Выбрать"}<i>›</i></span></button>`).join("") || `<div class="empty-state">Ничего не найдено. Попробуй изменить запрос.</div>`;
+  grid.innerHTML = items.map(x => `<button class="cosmetic-card${x.id===S.cosmetic?" equipped":""}${x.id===catalogSelected?" focused":""}" data-id="${x.id}"><span class="cosmetic-art art-${x.id}"><img src="${x.asset}" alt="" draggable="false"></span><span class="cosmetic-card-meta"><span class="cosmetic-rarity">${x.rarity}</span><span class="cosmetic-unlocked">БЕСПЛАТНО</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.desc)}</small><span class="cosmetic-card-foot">${x.id===S.cosmetic?"✓ Надето":"Надеть"}<i>›</i></span></button>`).join("") || `<div class="empty-state">Ничего не найдено. Попробуй изменить запрос.</div>`;
   $$(".cosmetic-card",grid).forEach(b=>b.onclick=()=>{catalogSelected=+b.dataset.id;updateCatalogPreview();renderCatalog();});
   updateCatalogPreview();
 }
@@ -228,15 +230,15 @@ function updateCatalogPreview() {
 async function renderProfile() {
   const n=S.nick||"Player";
   $("#profileNick").textContent=n;
-  $("#accountAvatarLarge").textContent=n.slice(0,1).toUpperCase();
   $("#profileNickInput").value=n;
+  const previewNick=$("#catalogPreviewNick"); if(previewNick) previewNick.textContent=n;
   const r=api.profiles?await api.profiles():{profiles:[{nick:n,active:true,type:"Offline"}]};
   const profiles=r.profiles||[{nick:n,active:true,type:"Offline"}];
   $("#accountProfiles").innerHTML=profiles.map(p=>`<button class="account-profile${p.active?" active":""}" data-profile="${escapeHtml(p.nick)}"><span class="mini-avatar">${escapeHtml(p.nick.slice(0,1).toUpperCase())}</span><span><b>${escapeHtml(p.nick)}</b><small>${p.active?"Текущий профиль":p.type||"Offline"}</small></span>${p.active?'<i class="profile-check" data-i="check"></i>':'<small>Выбрать</small>'}</button>`).join("");
   paintIcons($("#accountProfiles"));
   $$("#accountProfiles [data-profile]").forEach(b=>b.onclick=async()=>{if(b.dataset.profile===S.nick)return;const x=await api.select_profile(b.dataset.profile);if(!x.ok)return toast("Не удалось переключить",x.error||"",true);S.nick=x.nick;renderAccount();await renderProfile();toast("Аккаунт выбран",x.nick);});
 }
-let modsSource = "local";
+let modsSource = "modrinth";
 async function renderMods() {
   const caption = $("#modsSourceCaption");
   if (modsSource !== "local") {
@@ -246,17 +248,17 @@ async function renderMods() {
       $("#modsCount").textContent = "Каталог";
       return;
     }
-    const q = ($("#modSearch")?.value || "").trim();
-    if (!q) {
-      $("#modsList").innerHTML = `<div class="empty-state">Введи название мода для поиска в Modrinth.</div>`;
-      $("#modsCount").textContent = "Поиск";
-      return;
-    }
-    $("#modsList").innerHTML = `<div class="empty-state">Ищу моды в Modrinth…</div>`;
+    const q = (($("#modSearch")?.value || "").trim());
+    $("#modsList").innerHTML = `<div class="empty-state">${q ? "Ищу моды в Modrinth…" : "Загружаю популярные моды…"}</div>`;
     try {
       const version = $("#modGameVersion")?.value || "1.21.4";
-      const facets = encodeURIComponent(JSON.stringify([["versions:"+version],["categories:fabric"]]));
-      const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(q)}&facets=${facets}&limit=15`;
+      const categoryFacet = modFilter === "core" ? ["categories:library"] : modFilter === "visual" ? ["categories:decoration"] : null;
+      const facetGroups = [["versions:"+version],["categories:fabric"]];
+      if(categoryFacet) facetGroups.push(categoryFacet);
+      const facets = encodeURIComponent(JSON.stringify(facetGroups));
+      const params = new URLSearchParams({facets, limit:"15", index:q?"relevance":"downloads"});
+      if(q) params.set("query", q);
+      const url = `https://api.modrinth.com/v2/search?${params.toString()}`;
       const data = await fetch(url,{headers:{"Accept":"application/json"}}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();});
       $("#modsCount").textContent = `${data.hits.length} результатов`;
       $("#modsList").innerHTML = data.hits.map(x=>`<div class="modrinth-card"><img src="${escapeHtml(x.icon_url||"")}" onerror="this.style.visibility='hidden'"><div class="mod-copy"><b>${escapeHtml(x.title)}</b><p>${escapeHtml(x.description||"Без описания")}</p><small>${Number(x.downloads||0).toLocaleString("ru-RU")} загрузок · ${escapeHtml(x.author||"Автор")}</small></div><button class="btn" data-project="${escapeHtml(x.project_id)}">Установить</button></div>`).join("") || `<div class="empty-state">Ничего не найдено для этой версии.</div>`;
@@ -323,6 +325,7 @@ function renderFriends() {
   const list = $("#friendList");
   const count = friends.length;
   $("#friendCount").textContent = `${count} ${count === 1 ? "друг" : count >= 2 && count <= 4 ? "друга" : "друзей"}`;
+  if($("#friendLocalCount"))$("#friendLocalCount").textContent=String(count);
   if($("#friendTabCount"))$("#friendTabCount").textContent=String(count);
   if (!count) {
     list.innerHTML = `<div class="friends-empty"><div class="empty-icon">✦</div><b>Пока нет друзей</b><span>Добавь игрока по его нику Minecraft.</span></div>`;
@@ -406,17 +409,29 @@ async function start(a) {
   $("#spin").onchange = e => BorshViewer.setSpin(e.target.checked);
 
   $$(".nav[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+  $$("[data-friend-tab]").forEach(b=>b.onclick=()=>{
+    $$("[data-friend-tab]").forEach(x=>x.classList.toggle("active",x===b));
+    const mode=b.dataset.friendTab;
+    if(mode==="friends") return renderFriends();
+    const title=mode==="incoming"?"Входящие заявки":"Отправленные заявки";
+    $("#friendList").innerHTML=`<div class="friends-empty"><div class="empty-icon">✦</div><b>${title}</b><span>Сетевые заявки появятся после подключения общего сервера друзей.</span></div>`;
+  });
   $("#cosmeticSearch").oninput = renderCatalog; $("#cosmeticSort").onchange = renderCatalog;
   $$("#cosmeticFilters .filter-pill").forEach(b=>b.onclick=()=>{catalogFilter=b.dataset.filter;$$("#cosmeticFilters .filter-pill").forEach(x=>x.classList.toggle("active",x===b));renderCatalog();});
   $("#modSearch").oninput = () => { if(modsSource==="local")renderMods(); else { clearTimeout(window.__modSearchTimer);window.__modSearchTimer=setTimeout(renderMods,350); } };
   $$(".source-tab").forEach(b=>b.onclick=()=>{$$(".source-tab").forEach(x=>x.classList.toggle("active",x===b));modsSource=b.dataset.source;renderMods();});
-  $("#modGameVersion").onchange=()=>{if(modsSource!=="local" && $("#modSearch").value.trim())renderMods();};
+  $("#modGameVersion").onchange=()=>{if(modsSource!=="local")renderMods();};
   $("#instancePlay").onclick=()=>$("#playBtn").click();
   $("#btnOpenVersions").onclick=()=>api.open_folder();
   $("#btnNewInstance").onclick=()=>toast("Создание сборок","Пока доступна основная сборка Borsh Visual 1.21.4.");
   $("#instanceVanilla").onclick=()=>toast("Профиль Vanilla","Независимый запуск Vanilla будет добавлен отдельно; текущая кнопка запускает Borsh Visual.");
   $("#instanceMore").onclick=()=>toast("Borsh Visual 1.21.4","Текущая основная сборка.");
   $("#instanceSearch").oninput=e=>{$("#instanceGrid").style.opacity=e.target.value.trim()&&!/borsh|visual|1\.21\.4/i.test(e.target.value)?"0.35":"1";};
+  $("#btnImportBuild").onclick=()=>toast("Импорт сборки","Импорт .mrpack пока не подключён.");
+  $("#btnNewInstanceEmpty").onclick=()=>$("#btnNewInstance").click();
+  $("#instanceFabricPlay").onclick=()=>$("#playBtn").click();
+  $("#accountCosmeticsBtn").onclick=()=>setView("cosmetics");
+  $$("[data-game-version]").forEach(b=>b.onclick=()=>{$$("[data-game-version]").forEach(x=>x.classList.toggle("active",x===b));$("#modGameVersion").value=b.dataset.gameVersion;$("#modGameVersion").dispatchEvent(new Event("change"));});
   $("#assistantSend").onclick=sendAssistant;
   $("#assistantInput").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendAssistant();}};
   $("#assistantClear").onclick=()=>{$("#assistantMessages").innerHTML="";$("#assistantInput").value="";};
@@ -428,7 +443,7 @@ async function start(a) {
   $("#addProfileBtn").onclick=async()=>{const n=$("#newProfileNick").value.trim();if(!n)return toast("Введи ник","",true);const r=await api.add_profile(n);if(!r.ok)return toast("Не удалось добавить",r.error||"",true);$("#newProfileNick").value="";await renderProfile();toast("Профиль добавлен",n);};
   $("#newProfileNick").onkeydown=e=>{if(e.key==="Enter")$("#addProfileBtn").click();};
   $("#accountInfoBtn").onclick=()=>toast("Локальные профили","Это офлайн-аккаунты. Microsoft OAuth не подключён.");
-  $("#tagGear").onclick = () => setView("skin");
+  $("#tagGear").onclick = () => setView("accounts");
   $("#accountBtn").onclick = () => { setView("settings"); $("#nickInput").focus(); $("#nickInput").select(); };
   $("#btnMin").onclick = () => api.minimize(); $("#btnClose").onclick = () => api.close();
   ["#btnFolder", "#btnFolder2", "#btnFolder3"].forEach(s => $(s).onclick = () => api.open_folder());

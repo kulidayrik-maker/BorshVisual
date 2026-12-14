@@ -48,3 +48,8 @@
 - Обновлены главное меню визуалов, экран параметров, HUD Editor и экран уведомлений.
 - Обновлены стили лаунчера: адаптивная сетка, hover/focus состояния, аккуратные скроллбары и reduced-motion.
 - Версия лаунчера и клиента: 1.5.0.
+
+
+## v22.4 — Pulse reference layout
+
+The launcher pages now use a compact left navigation rail and page layouts based on the provided Pulse Launcher screenshots: grouped build cards, cosmetics catalogue with a large preview column, friends/mods side panels, an assistant history rail, and an account profile sidebar with a large skin preview. Six actual cosmetics use bundled SVG thumbnails. The launcher remains local/offline for profiles and friends; no Microsoft OAuth or network friends service is implied. Launcher version: 1.7.1.
