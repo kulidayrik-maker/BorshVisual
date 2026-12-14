@@ -20,3 +20,8 @@
 ## Notes
 - Firebase API key is a public application identifier. Never enter a Microsoft password or Microsoft access token into the Firebase fields.
 - The update was syntax/configuration checked. A full Gradle build and Windows/Minecraft runtime test were not available in the packaging environment.
+
+
+## v23.2.1 compile fix
+- Added the missing LWJGL GLFW import to `MenuScreen.java`, fixing the `GLFW_KEY_ESCAPE` symbol error reported by GitHub Actions.
+- Bumped the Fabric mod version to `1.7.3`.

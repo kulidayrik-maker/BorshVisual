@@ -4,6 +4,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
+import org.lwjgl.glfw.GLFW;
 
 public class MenuScreen extends Screen {
     private static final String[] TABS = {"Визуал", "Частицы", "HUD", "3D", "Утилиты"};
