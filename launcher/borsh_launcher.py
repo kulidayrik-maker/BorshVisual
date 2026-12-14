@@ -9,7 +9,7 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.7.2"
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -43,7 +43,8 @@ def offline_uuid(name: str) -> str:
     h = bytearray(hashlib.md5(("OfflinePlayer:" + name).encode("utf-8")).digest())
     h[6] = (h[6] & 0x0F) | 0x30
     h[8] = (h[8] & 0x3F) | 0x80
-    return uuid.UUID(bytes=bytes(h)).hex
+    # Launcher arguments use Minecraft's canonical UUID representation.
+    return str(uuid.UUID(bytes=bytes(h)))
 
 
 def total_ram_gb() -> int:
@@ -119,11 +120,20 @@ class Config(dict):
         self.save()
 
     def save(self):
+        """Persist launcher state atomically so the selected nick is used by the next game launch."""
+        tmp = CFG_FILE.with_suffix(CFG_FILE.suffix + ".tmp")
         try:
             DATA.mkdir(parents=True, exist_ok=True)
-            CFG_FILE.write_text(json.dumps(self, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.write_text(json.dumps(self, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, CFG_FILE)
+            return True
         except OSError as e:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
             log("config save failed", e)
+            return False
 
 
 class Api:
@@ -232,15 +242,23 @@ class Api:
     # ── настройки ──
     def set_nick(self, nick):
         nick = str(nick).strip()
-        if not NICK_RE.match(nick):
+        if not NICK_RE.fullmatch(nick):
             return {"ok": False, "error": "Ник: 3–16 символов, латиница, цифры и _"}
-        if self.cfg["premium_name"] and nick.lower() != self.cfg["premium_name"].lower():
-            self.cfg["premium_uuid"] = self.cfg["premium_name"] = ""     # другой ник — скин с аккаунта в игре не подтянется
+        if self.cfg["premium_name"] and nick.casefold() != self.cfg["premium_name"].casefold():
+            # Custom/offline nickname is a different identity; don't reuse an old premium UUID.
+            self.cfg["premium_uuid"] = self.cfg["premium_name"] = ""
         self.cfg["nick"] = nick
-        if not any(n.casefold() == nick.casefold() for n in self.cfg["profiles"]):
-            self.cfg["profiles"].append(nick)
-        self.cfg.save()
-        return {"ok": True, "nick": nick}
+        profiles = list(self.cfg.get("profiles", []))
+        existing = next((n for n in profiles if str(n).casefold() == nick.casefold()), None)
+        if existing is None:
+            profiles.append(nick)
+        elif existing != nick:
+            profiles[profiles.index(existing)] = nick
+        self.cfg["profiles"] = profiles
+        if not self.cfg.save():
+            return {"ok": False, "error": "Не удалось сохранить ник в конфигурацию лаунчера"}
+        log("active offline profile saved", nick)
+        return {"ok": True, "nick": nick, "restart_required": True}
 
     def profiles(self):
         return {"ok": True, "profiles": [{"nick": n, "active": n.casefold() == self.cfg["nick"].casefold(),
@@ -258,13 +276,15 @@ class Api:
 
     def select_profile(self, nick):
         nick = str(nick).strip()
-        found = next((n for n in self.cfg["profiles"] if n.casefold() == nick.casefold()), None)
+        found = next((n for n in self.cfg["profiles"] if str(n).casefold() == nick.casefold()), None)
         if not found:
             return {"ok": False, "error": "Профиль не найден"}
         self.cfg["nick"] = found
         self.cfg["premium_name"] = self.cfg["premium_uuid"] = ""
-        self.cfg.save()
-        return {"ok": True, "nick": found, **self.profiles()}
+        if not self.cfg.save():
+            return {"ok": False, "error": "Не удалось сохранить выбранный профиль"}
+        log("active offline profile selected", found)
+        return {"ok": True, "nick": found, "restart_required": True, **self.profiles()}
 
     def remove_profile(self, nick):
         nick = str(nick).strip()
@@ -515,14 +535,34 @@ class Api:
                 (inst / "options.txt").write_text("lang:ru_ru\n", encoding="utf-8")
 
             # 6) команда запуска
-            nick = self.cfg["nick"]
-            pu = self.cfg["premium_uuid"] if self.cfg["premium_name"].lower() == nick.lower() else ""
-            options = {"username": nick, "uuid": pu or offline_uuid(nick), "token": "0",
+            # Read the active profile immediately before command creation. The Minecraft
+            # session name is fixed at startup; changing it in the launcher applies next run.
+            nick = str(self.cfg.get("nick", "")).strip()
+            if not NICK_RE.fullmatch(nick):
+                raise ValueError("Сначала задай игровой ник (3–16 символов: A–Z, 0–9, _).")
+            premium_name = str(self.cfg.get("premium_name", ""))
+            premium_uuid = str(self.cfg.get("premium_uuid", ""))
+            pu = premium_uuid if premium_name.casefold() == nick.casefold() and premium_uuid else ""
+            player_uuid = pu or offline_uuid(nick)
+            options = {"username": nick, "uuid": player_uuid, "token": "0",
                        "executablePath": java, "gameDirectory": str(inst),
                        "jvmArguments": [f"-Xmx{self.cfg['ram']}G", "-Xms1G"],
                        "launcherName": "BorshLauncher", "launcherVersion": APP_VERSION}
             cmd = mll.command.get_minecraft_command(vid, str(mc), options)
-            self._emit(state="progress", text="Запускаю", pct=98)
+            # Ensure the resolved game arguments carry exactly the profile shown in the UI.
+            def force_arg(flag, value):
+                if flag in cmd:
+                    index = cmd.index(flag)
+                    if index + 1 < len(cmd):
+                        cmd[index + 1] = str(value)
+                    else:
+                        cmd.append(str(value))
+                else:
+                    cmd.extend([flag, str(value)])
+            force_arg("--username", nick)
+            force_arg("--uuid", player_uuid)
+            log("launching Minecraft profile", nick, "uuid", player_uuid, "mode", "premium" if pu else "offline")
+            self._emit(state="progress", text=f"Запускаю: {nick}", pct=98)
 
             logf = open(inst / "logs" / "borsh-launcher.log", "wb")
             t0 = time.time()

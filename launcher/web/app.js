@@ -172,7 +172,13 @@ function renderCards() {
 }
 
 function renderAccount() {
-  $("#accountName").textContent = S.nick; $("#tagName").textContent = S.nick; $("#nickInput").value = S.nick;
+  $("#accountName").textContent = S.nick;
+  $("#tagName").textContent = S.nick;
+  $("#nickInput").value = S.nick;
+  const profileName = $("#profileNick");
+  const profileInput = $("#profileNickInput");
+  if (profileName) profileName.textContent = S.nick;
+  if (profileInput && document.activeElement !== profileInput) profileInput.value = S.nick;
   $("#playtime").textContent = fmtTime(S.playtime);
 }
 
@@ -438,7 +444,7 @@ async function start(a) {
   $("#assistantNew").onclick=()=>{$("#assistantMessages").innerHTML="";assistantMessage("bot","Новый чат","Опиши проблему или вставь лог вылета Minecraft.");};
   $("#assistantCrashQuick").onclick=()=>{setView("assistant");$("#assistantInput").focus();toast("Вставь лог","Автоматическое чтение последнего лога пока не подключено.");};
   $$("#modFilters .filter-pill").forEach(b=>b.onclick=()=>{modFilter=b.dataset.filter;$$("#modFilters .filter-pill").forEach(x=>x.classList.toggle("active",x===b));renderMods();});
-  $("#profileNickSave").onclick=async()=>{const r=await api.set_nick($("#profileNickInput").value.trim());if(!r.ok)return toast("Ник не подошёл",r.error||"",true);S.nick=r.nick;renderAccount();renderProfile();toast("Профиль обновлён",r.nick);};
+  $("#profileNickSave").onclick=async()=>{const r=await api.set_nick($("#profileNickInput").value.trim());if(!r.ok)return toast("Ник не сохранён",r.error||"",true);S.nick=r.nick;renderAccount();await renderProfile();toast("Ник сохранён",`${r.nick}. Полностью перезапусти Minecraft, чтобы новый ник появился в игре.`);};
   $("#profileNickInput").onkeydown=e=>{if(e.key==="Enter")$("#profileNickSave").click();};
   $("#addProfileBtn").onclick=async()=>{const n=$("#newProfileNick").value.trim();if(!n)return toast("Введи ник","",true);const r=await api.add_profile(n);if(!r.ok)return toast("Не удалось добавить",r.error||"",true);$("#newProfileNick").value="";await renderProfile();toast("Профиль добавлен",n);};
   $("#newProfileNick").onkeydown=e=>{if(e.key==="Enter")$("#addProfileBtn").click();};
@@ -450,8 +456,9 @@ async function start(a) {
 
   $("#btnNickSave").onclick = async () => {
     const r = await api.set_nick($("#nickInput").value.trim());
-    if (!r.ok) return toast("Ник не подошёл", r.error, true);
-    S.nick = r.nick; renderAccount(); toast("Ник сохранён", r.nick);
+    if (!r.ok) return toast("Ник не сохранён", r.error, true);
+    S.nick = r.nick; renderAccount(); await renderProfile();
+    toast("Ник сохранён", `${r.nick}. Полностью перезапусти Minecraft, чтобы новый ник появился в игре.`);
   };
   $("#nickInput").onkeydown = e => { if (e.key === "Enter") $("#btnNickSave").click(); };
   const addFriend = async () => {
@@ -491,7 +498,7 @@ async function start(a) {
     const b = $("#btnSkinNick"); b.textContent = "…";
     const r = await api.fetch_skin(n); b.textContent = "Взять";
     await skinResult(r, `Скин ${n} загружен`);
-    if (r.ok && r.nick) { S.nick = r.nick; renderAccount(); }
+    if (r.ok && r.nick) { S.nick = r.nick; renderAccount(); await renderProfile(); toast("Профиль обновлён", `${r.nick}. Новый ник применяется после перезапуска Minecraft.`); }
   };
   $("#skinNick").onkeydown = e => { if (e.key === "Enter") $("#btnSkinNick").click(); };
   $("#btnSkinReset").onclick = async () => skinResult(await api.reset_skin(), "Стандартный скин");
