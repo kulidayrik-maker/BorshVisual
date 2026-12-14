@@ -125,7 +125,7 @@ public class Borsh implements ClientModInitializer {
             if (Config.ON[50] && p.age%5==0) particle(mc,p,net.minecraft.particle.ParticleTypes.END_ROD,0,.035,0);
             if (Config.ON[51] && p.age%5==0) particle(mc,p,net.minecraft.particle.ParticleTypes.ASH,0,-.015,0);
             if (Config.ON[52] && p.isSubmergedInWater() && p.age%3==0) particle(mc,p,net.minecraft.particle.ParticleTypes.BUBBLE,0,.04,0);
-            if (Config.ON[53] && p.isFallFlying() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.FIREWORK,0,0,0);
+            if (Config.ON[53] && p.isGliding() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.FIREWORK,0,0,0);
             if (Config.ON[54] && moved && p.age%2==0) dust(mc,p.getX(),p.getY()+.12,p.getZ(),.7f,Config.COLORS[(p.age/3)%Config.COLORS.length]);
             if (Config.ON[56] && moved && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.GLOW,0,.02,0);
             if (Config.ON[58] && !mc.options.getPerspective().isFirstPerson()) crownAura(mc,p);

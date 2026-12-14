@@ -64,7 +64,7 @@ public final class KillEffects {
                 if (age % 2 == 0) mc.world.addParticle(ParticleTypes.CLOUD, p.x, p.y - 0.1, p.z, 0, -0.015, 0);
             } else if (age == 82) {
                 mc.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.master(
-                    net.minecraft.sound.SoundEvents.ENTITY_GENERIC_EXPLODE, 0.85f, 0.65f));
+                    net.minecraft.sound.SoundEvents.ENTITY_GENERIC_EXPLODE.value(), 0.85f, 0.65f));
                 mc.world.addParticle(ParticleTypes.EXPLOSION, f.target.x, f.target.y + 0.2, f.target.z, 0, 0, 0);
                 int primary = switch (selected) { case 1 -> 0x55C8FF; case 2 -> 0x271A3D; case 3 -> 0xFF6B35; case 4 -> 0x8B5CFF; case 5 -> 0xFFB347; default -> 0xFF6A32; };
                 for (int i = 0; i < 34; i++) {

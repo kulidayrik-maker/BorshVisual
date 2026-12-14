@@ -62,8 +62,8 @@ public final class Cosmetics {
                 double x=p.getX()+side*spread;
                 double y=p.getY()+1.02+i*.055+Math.sin(i*.48+pulse*.22)*.13+flap*(i+1)/8.0;
                 double z=p.getZ()-.16-i*.025;
-                int color=wings==2?0x4C405B:(wings==1?0xB388FF:0x75D9FF);
-                mc.world.addParticle(new DustParticleEffect(color,.8f),x,y,z,side*.003,Math.cos(pulse*.22+i*.35)*.008,-.006);
+                int wingColor=wings==2?0x4C405B:(wings==1?0xB388FF:0x75D9FF);
+                mc.world.addParticle(new DustParticleEffect(wingColor,.8f),x,y,z,side*.003,Math.cos(pulse*.22+i*.35)*.008,-.006);
                 if(i%2==0&&!Config.ON[34]) mc.world.addParticle(ParticleTypes.END_ROD,x,y,z,side*.006,.006,-.01);
             }
         }
