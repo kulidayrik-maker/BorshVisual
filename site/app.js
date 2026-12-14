@@ -56,6 +56,7 @@
     $('licenseDescription').textContent = active ? 'Доступ к загрузке открыт' : 'Активируй ключ FunPay ниже';
     $('downloadDescription').textContent = active ? 'Твоя лицензия подтверждена. Лаунчер доступен для скачивания.' : 'Скачивание откроется после активации ключа.';
     $('downloadButton').disabled = !active;
+    $('downloadCard').classList.toggle('hidden', !active);
     $('activateExisting').classList.toggle('hidden', active);
   };
   const refreshMe = async () => { const data = await api('/v1/me', { method: 'GET' }); if (!data.ok) throw new Error('Не удалось получить профиль'); renderDashboard(data); };
@@ -88,15 +89,18 @@
     try { await navigator.clipboard.writeText($('friendCode').textContent); $('copyFriendCode').textContent = 'Скопировано ✓'; }
     catch { setStatus('Не удалось скопировать код. Выдели его вручную.', 'error'); }
   });
-  $('downloadButton').addEventListener('click', async () => {
-    const button = $('downloadButton'); button.disabled = true; button.textContent = 'Подготавливаем файл…';
-    try {
-      const response = await api('/v1/download', { method: 'GET' });
-      const blob = await response.blob(); const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); a.href = url; a.download = cfg.DOWNLOAD_FILE_NAME || 'BorshVisual-Windows-Complete.zip'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-      setStatus('Загрузка началась.', 'success');
-    } catch (error) { setStatus(error.message, 'error'); }
-    finally { button.disabled = !(currentUser && $('licenseStatus').textContent === 'АКТИВНА'); button.innerHTML = 'Скачать лаунчер <span>↓</span>'; }
+  $('downloadButton').addEventListener('click', () => {
+    // Повторно проверяем локальное состояние перед переходом на внешний файл.
+    if (!currentUser || $('licenseStatus').textContent !== 'АКТИВНА') {
+      setStatus('Сначала войди в аккаунт и активируй лицензию.', 'error');
+      return;
+    }
+    const downloadUrl = String(cfg.DOWNLOAD_URL || '').trim();
+    if (!downloadUrl.startsWith('https://drive.google.com/file/d/')) {
+      setStatus('Ссылка на Google Drive не настроена в config.js.', 'error');
+      return;
+    }
+    window.location.assign(downloadUrl);
   });
 
   if (token) refreshMe().catch(() => { saveToken(''); panel.classList.remove('hidden'); dashboard.classList.add('hidden'); });

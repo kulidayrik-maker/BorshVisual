@@ -1,6 +1,6 @@
 const TOKEN_TTL = 30 * 24 * 60 * 60;
 const GAME_TOKEN_TTL = 12 * 60 * 60;
-const PBKDF2_ROUNDS = 600_000;
+const PBKDF2_ROUNDS = 100_000; // Cloudflare Workers WebCrypto limit
 const USER_RE = /^[A-Za-z0-9_]{3,16}$/;
 const CODE_RE = /^BV-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const HASH_RE = /^[a-f0-9]{16,64}$/;
@@ -207,10 +207,14 @@ export default {
             const code = String(raw).trim().toUpperCase();
             if (!CODE_RE.test(code) || seen.has(code)) return responseError("Invalid or duplicate license code");
             seen.add(code);
-            statements.push(env.DB.prepare("INSERT INTO licenses (code_hash, issued_at) VALUES (?,?)").bind(await sha256(code), nowSec()));
+            // Idempotent issuance: retrying the same locally-saved pending batch is safe.
+            statements.push(env.DB.prepare("INSERT OR IGNORE INTO licenses (code_hash, issued_at) VALUES (?,?)").bind(await sha256(code), nowSec()));
           }
-          try { await env.DB.batch(statements); } catch { return responseError("Some license codes already exist", 409); }
-          return json({ ok: true, created: codes.length }, 201);
+          let results;
+          try { results = await env.DB.batch(statements); }
+          catch (error) { return responseError(`License batch failed: ${String(error?.message || error).slice(0,120)}`, 500); }
+          const created = (results || []).reduce((sum, item) => sum + Number(item?.meta?.changes || 0), 0);
+          return json({ ok: true, accepted: codes.length, created, already_exists: codes.length - created }, 201);
         }
         if (path === "/v1/register") {
           const username = String(data.username || "").trim();
