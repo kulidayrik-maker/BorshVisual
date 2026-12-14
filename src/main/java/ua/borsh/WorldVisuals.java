@@ -140,10 +140,10 @@ public final class WorldVisuals {
                 double[][] bolt={{.08,.22},{-.08,.02},{.06,.02},{-.08,-.22}};
                 for(int i=1;i<bolt.length;i++){double[] a=pt.apply(bolt[i-1][0],bolt[i-1][1]),b=pt.apply(bolt[i][0],bolt[i][1]);line(out,e,a[0],a[1],a[2],b[0],b[1],b[2],withAlpha(color,alpha));}
             } else {
-                double[] a=pt.apply(-.18,0), b=pt.apply(.18,0), c=pt.apply(0,-.18), d=pt.apply(0,.18);
+                double[] a=pt.apply(-.18,0.0), b=pt.apply(.18,0.0), c=pt.apply(0.0,-.18), d=pt.apply(0.0,.18);
                 line(out,e,a[0],a[1],a[2],b[0],b[1],b[2],withAlpha(color,alpha));
                 line(out,e,c[0],c[1],c[2],d[0],d[1],d[2],withAlpha(color,alpha));
-                double[] p0=pt.apply(0,.22),p1=pt.apply(.16,0),p2=pt.apply(0,-.22),p3=pt.apply(-.16,0);
+                double[] p0=pt.apply(0.0,.22),p1=pt.apply(.16,0.0),p2=pt.apply(0.0,-.22),p3=pt.apply(-.16,0.0);
                 line(out,e,p0[0],p0[1],p0[2],p1[0],p1[1],p1[2],withAlpha(color,alpha));
                 line(out,e,p1[0],p1[1],p1[2],p2[0],p2[1],p2[2],withAlpha(color,alpha));
                 line(out,e,p2[0],p2[1],p2[2],p3[0],p3[1],p3[2],withAlpha(color,alpha));
