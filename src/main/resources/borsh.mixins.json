@@ -16,7 +16,8 @@
     "NoHurtCamMixin",
     "WeatherMixin",
     "PumpkinOverlayMixin",
-    "KeyboardMenuMixin"
+    "KeyboardMenuMixin",
+    "TabBadgeMixin"
   ],
   "injectors": {
     "defaultRequire": 1

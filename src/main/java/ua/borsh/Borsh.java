@@ -12,7 +12,7 @@ import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
 
 public class Borsh implements ClientModInitializer {
-    public static KeyBinding zoom, menu, partyMarker, phraseKey, graffitiKey;
+    public static KeyBinding wheel, zoom, menu, partyMarker, phraseKey, graffitiKey;
     private boolean wasGround = true;
     private float lastHealth = -1f;
     private net.minecraft.entity.LivingEntity lastTrackedTarget;
@@ -50,6 +50,8 @@ public class Borsh implements ClientModInitializer {
             InputUtil.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, "Borsh Visual"));
         KeyBinding emote = KeyBindingHelper.registerKeyBinding(new KeyBinding("Анимации",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "Borsh Visual"));
+        wheel = KeyBindingHelper.registerKeyBinding(new KeyBinding("Круговое меню анимаций",
+            InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_B, "Borsh Visual"));
         phraseKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Быстрые фразы",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_P, "Borsh Visual"));
         graffitiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Граффити",
@@ -98,6 +100,7 @@ public class Borsh implements ClientModInitializer {
             KillEffects.tick(mc);
             Cosmetics.tick(mc);
             while (emote.wasPressed()) mc.setScreen(new EmoteScreen());
+            while (wheel.wasPressed()) if (mc.currentScreen == null) mc.setScreen(new EmoteWheelScreen());
             while (phraseKey.wasPressed()) mc.setScreen(new PhraseScreen());
             while (graffitiKey.wasPressed()) mc.setScreen(new GraffitiScreen());
             Emotes.tick(mc);

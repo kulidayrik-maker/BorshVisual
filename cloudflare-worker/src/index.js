@@ -290,6 +290,14 @@ export default {
         }
         if (path === "/v1/friends") {
           const code = String(data.code || "").trim().toUpperCase();
+          const nick = String(data.nick || "").trim();
+          if (!code && nick) {                       // добавление по нику: односторонне, друг сам решает, добавлять ли в ответ
+            const target = await env.DB.prepare("SELECT * FROM users WHERE active=1 AND (game_nick=? COLLATE NOCASE OR username=? COLLATE NOCASE) LIMIT 1").bind(nick, nick).first();
+            if (!target) return responseError("Игрок с таким ником не найден среди пользователей Borsh", 404);
+            if (target.id === user.id) return responseError("Нельзя добавить самого себя");
+            await env.DB.prepare("INSERT OR IGNORE INTO friendships (user_id,friend_id,created_at) VALUES (?,?,?)").bind(user.id, target.id, nowSec()).run();
+            return json({ ok: true, friend: { username: target.username, game_nick: target.game_nick } });
+          }
           const friend = await env.DB.prepare("SELECT * FROM users WHERE friend_code=? AND active=1").bind(code).first();
           if (!friend) return responseError("Код друга не найден", 404);
           if (friend.id === user.id) return responseError("Нельзя добавить самого себя");

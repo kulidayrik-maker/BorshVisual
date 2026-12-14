@@ -32,9 +32,11 @@ public class FriendsScreen extends Screen {
     private void add(String name) {
         name = name.trim();
         if (Emotes.usingBorshAccountSync()) {
-            if (!name.matches("(?i)BV-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}")) { error = "Введи код друга Borsh: BV-XXXX-XXXX-XXXX"; return; }
-            Emotes.addFriendCode(name);
-            input = ""; error = "Запрос отправлен на сервер Borsh"; focused = 1; refreshed = 0;
+            if (client.player != null && name.equalsIgnoreCase(client.player.getName().getString())) { error = "Это твой ник"; return; }
+            if (name.matches("(?i)BV-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}")) Emotes.addFriendCode(name);
+            else if (Friends.NICK.matcher(name).matches()) { if (Friends.has(name)) { error = "Уже в друзьях"; return; } Emotes.addFriendNick(name); }
+            else { error = "Введи ник игрока Borsh или код BV-XXXX-XXXX-XXXX"; return; }
+            input = ""; error = "Отправлено на сервер Borsh…"; focused = 1; refreshed = 0;
             return;
         }
         if (client.player != null && name.equalsIgnoreCase(client.player.getName().getString())) { error = "Это твой ник"; return; }
@@ -68,7 +70,7 @@ public class FriendsScreen extends Screen {
         c.drawTextWithShadow(textRenderer, "✦ ДРУЗЬЯ", x+12, y+10, accent);
         c.drawTextWithShadow(textRenderer, "косметика и анимации для друзей с Borsh", x+111, y+11, 0xFF7F7273);
 
-        field(c, x+12, y+28, 216, input, Emotes.usingBorshAccountSync() ? "код друга BV-XXXX-XXXX-XXXX" : "ник игрока", focused==1);
+        field(c, x+12, y+28, 216, input, Emotes.usingBorshAccountSync() ? "ник или код BV-XXXX-XXXX-XXXX" : "ник игрока", focused==1);
         boolean addHover = in(mx,my,x+232,y+28,76,18);
         Draw.round(c,x+232,y+28,76,18,6,addHover?0xFF453334:0xFF312425);
         c.drawCenteredTextWithShadow(textRenderer,"Добавить",x+270,y+33,0xFFF5F0E6);
@@ -89,7 +91,7 @@ public class FriendsScreen extends Screen {
         }
         if (!error.isEmpty()) c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(error, 300), x+13, y+108, 0xFFFFB66E);
 
-        c.drawTextWithShadow(textRenderer, "Мои друзья ("+friends.size()+")", x+12, y+124, 0xFFF5F0E6);
+        c.drawTextWithShadow(textRenderer, "Мои друзья ("+friends.stream().filter(Emotes::online).count()+"/"+friends.size()+" в сети)", x+12, y+124, 0xFFF5F0E6);
         c.drawTextWithShadow(textRenderer, "Borsh на сервере", x+168, y+124, 0xFFF5F0E6);
         for (int n=0;n<ROWS;n++) {
             int ry=y+138+n*20;
@@ -97,13 +99,13 @@ public class FriendsScreen extends Screen {
                 String name=friends.get(scrollF+n); boolean on=Emotes.online(name), hover=in(mx,my,x+8,ry,148,18);
                 Draw.round(c,x+8,ry,148,18,6,hover?0xFF312526:0xFF231919);
                 Draw.round(c,x+15,ry+6,6,6,3,on?0xFF61C68A:0xFF5F5253);
-                c.drawTextWithShadow(textRenderer,name,x+27,ry+5,on?0xFFF5F0E6:0xFF8E8B98);
+                c.drawTextWithShadow(textRenderer,on?Emotes.badged(Text.literal(name)):Text.literal(name),x+27,ry+5,on?0xFFF5F0E6:0xFF8E8B98);
                 c.drawTextWithShadow(textRenderer,"×",x+144,ry+5,in(mx,my,x+138,ry,18,18)?0xFFFF5252:0xFF786B6C);
             }
             if (scrollO+n<others.size()) {
                 String name=others.get(scrollO+n); boolean hover=in(mx,my,x+164,ry,148,18);
                 Draw.round(c,x+164,ry,148,18,6,hover?0xFF312526:0xFF231919);
-                c.drawTextWithShadow(textRenderer,name,x+172,ry+5,0xFFF5F0E6);
+                c.drawTextWithShadow(textRenderer,Emotes.badged(Text.literal(name)),x+172,ry+5,0xFFF5F0E6);
                 c.drawTextWithShadow(textRenderer,"+",x+300,ry+5,hover?accent:0xFF786B6C);
             }
         }
@@ -149,6 +151,7 @@ public class FriendsScreen extends Screen {
         return false;
     }
     @Override public boolean keyPressed(int key,int scan,int mods){
+        if(key==GLFW.GLFW_KEY_V&&Screen.hasControlDown()){String clip=client.keyboard.getClipboard();if(clip!=null)for(char ch:clip.trim().toCharArray())charTyped(ch,0);return true;}
         if(key==GLFW.GLFW_KEY_ESCAPE){client.setScreen(null);return true;}
         if(key==GLFW.GLFW_KEY_BACKSPACE){if(focused==1&&!input.isEmpty())input=input.substring(0,input.length()-1);else if(!Emotes.usingBorshAccountSync()&&focused==2&&!syncUrl.isEmpty())syncUrl=syncUrl.substring(0,syncUrl.length()-1);else if(!Emotes.usingBorshAccountSync()&&focused==3&&!apiKey.isEmpty())apiKey=apiKey.substring(0,apiKey.length()-1);return true;}
         if(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER){if(focused==1)add(input);else if(!Emotes.usingBorshAccountSync()&&focused==3)saveSync();return true;}

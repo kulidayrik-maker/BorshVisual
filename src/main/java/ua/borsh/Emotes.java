@@ -71,6 +71,7 @@ public class Emotes {
     }
 
     private static final Map<UUID, Anim> active = new HashMap<>();      // я и друзья, которые сейчас танцуют
+    private static final Set<String> badgeNames = new HashSet<>();     // ники тех, кто играет через лаунчер Borsh (значок BV)
     private static final Map<UUID, String> users = new HashMap<>();     // кто сейчас в сети с Borsh Visual на этом сервере
     private static final Map<UUID, Integer> pets = new HashMap<>();     // их питомцы
     private static final Map<UUID, Integer> cosmetics = new HashMap<>(); // их косметические эффекты
@@ -218,6 +219,60 @@ public class Emotes {
                 if (Friends.NICK.matcher(nick).matches()) Friends.add(nick);
                 nextBeat = 0;
                 Hud.notify("Друг добавлен", nick + " теперь в твоём списке Borsh");
+            } catch (RuntimeException ex) { Hud.notify("Ошибка ответа", "Сервер Borsh вернул некорректные данные"); }
+        }));
+    }
+
+
+    /** Значок BV рядом с ником: у тех, кто играет через лаунчер Borsh (и у меня самого, если я вошёл в аккаунт). */
+    public static net.minecraft.text.Text withBadge(net.minecraft.text.Text name) {
+        if (name == null || !(accountSyncConfigured() || !badgeNames.isEmpty())) return name;
+        String plain = name.getString();
+        if (plain.isEmpty() || plain.charAt(0) == '\uE000') return name;
+        var mc = MinecraftClient.getInstance();
+        String lower = plain.toLowerCase(Locale.ROOT);
+        boolean has = accountSyncConfigured() && mc.player != null && lower.contains(mc.player.getName().getString().toLowerCase(Locale.ROOT));
+        if (!has) for (String n : badgeNames) if (lower.contains(n)) { has = true; break; }
+        if (!has) return name;
+        var badge = net.minecraft.text.Text.literal("\uE000").setStyle(net.minecraft.text.Style.EMPTY
+            .withFont(net.minecraft.util.Identifier.of("borshvisual", "badge")));
+        return net.minecraft.text.Text.empty().append(badge).append(" ").append(name);
+    }
+
+    /** Значок BV перед текстом безусловно (для списков, где все — игроки Borsh). */
+    public static net.minecraft.text.Text badged(net.minecraft.text.Text name) {
+        var badge = net.minecraft.text.Text.literal("\uE000").setStyle(net.minecraft.text.Style.EMPTY
+            .withFont(net.minecraft.util.Identifier.of("borshvisual", "badge")));
+        return net.minecraft.text.Text.empty().append(badge).append(" ").append(name);
+    }
+
+    /** Я сейчас играю анимацию. */
+    public static boolean dancing() {
+        var mc = MinecraftClient.getInstance();
+        Anim a = mc.player == null ? null : active.get(mc.player.getUuid());
+        return a != null && a.stop == 0;
+    }
+
+    /** Добавить друга по нику игрока с Borsh (из списка «Borsh на сервере» или вручную). */
+    public static void addFriendNick(String nick) {
+        var mc = MinecraftClient.getInstance();
+        if (!accountSyncConfigured()) { Hud.notify("Аккаунт Borsh не подключён", "Войди через Borsh Launcher и перезапусти игру"); return; }
+        JsonObject packet = new JsonObject(); packet.addProperty("nick", nick);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(ACCOUNT_API_URL + "/v1/friends"))
+            .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + ACCOUNT_TOKEN)
+            .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(packet.toString())).build();
+        HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> mc.execute(() -> {
+            if (err != null || res == null) { Hud.notify("Не удалось добавить друга", "Нет соединения с сервером Borsh"); return; }
+            try {
+                JsonObject result = JsonParser.parseString(res.body()).getAsJsonObject();
+                if (res.statusCode() < 200 || res.statusCode() >= 300 || !result.has("ok") || !result.get("ok").getAsBoolean()) {
+                    Hud.notify("Не удалось добавить", result.has("error") ? result.get("error").getAsString() : "Игрок не найден среди пользователей Borsh"); return;
+                }
+                JsonObject friend = result.getAsJsonObject("friend");
+                String name = friend.has("game_nick") && !friend.get("game_nick").isJsonNull() ? friend.get("game_nick").getAsString() : friend.get("username").getAsString();
+                if (Friends.NICK.matcher(name).matches()) Friends.add(name);
+                nextBeat = 0;
+                Hud.notify("Друг добавлен", name + " теперь в твоём списке Borsh");
             } catch (RuntimeException ex) { Hud.notify("Ошибка ответа", "Сервер Borsh вернул некорректные данные"); }
         }));
     }
@@ -475,7 +530,7 @@ public class Emotes {
         first = true;
         busy = false;
         nextBeat = nextPoll = 0;
-        users.clear(); pets.clear(); cosmetics.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
+        users.clear(); badgeNames.clear(); pets.clear(); cosmetics.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
         seenPhraseStamp.clear(); remoteGraffiti.clear();
         sharedFriendLists.clear();
         Party.clearRemote();
@@ -666,6 +721,7 @@ public class Emotes {
 
             first = false;
             users.clear(); users.putAll(aliveUsers);
+            badgeNames.clear(); for (String n : aliveUsers.values()) if (n != null && n.length() >= 3) badgeNames.add(n.toLowerCase(Locale.ROOT));
             pets.clear(); pets.putAll(alivePets);
             cosmetics.clear(); cosmetics.putAll(aliveCosmetics);
             styles.clear(); styles.putAll(aliveStyles);

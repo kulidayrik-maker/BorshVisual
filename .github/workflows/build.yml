@@ -75,7 +75,7 @@ jobs:
 
       - name: Package Borsh Launcher
         run: >-
-          pyinstaller --onefile --noconsole --name BorshLauncher
+          pyinstaller --onefile --noconsole --name BorshLauncher --icon launcher/borsh.ico
           --add-data "launcher/build_config.json;." --add-data "launcher/web;web" --add-data "launcher/mod;mod"
           --collect-all webview --collect-all pythonnet --collect-all clr_loader
           --hidden-import clr --hidden-import minecraft_launcher_lib.microsoft_account launcher/borsh_launcher.py
