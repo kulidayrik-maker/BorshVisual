@@ -56,3 +56,8 @@ BorshVisual v22 — Launcher UX Update
 - Added local crash-log diagnostics for common shader, Mixin, memory, dependency and Java errors. This is rule-based and does not send logs to an AI service.
 - Added Modrinth search for Fabric projects and direct JAR installation into the Borsh mods directory, with SHA-512 verification. Required dependencies are reported but not auto-installed.
 - Added CurseForge source tab placeholder; API key integration is not configured. Friends request tabs are visual placeholders until a shared online friends service exists.\n
+
+## v22.2 — CI Plugin Resolution Fix
+
+- Fixed Fabric Loom plugin resolution by pinning the actual published plugin version `1.10.5` instead of the non-existent short version `1.10`.
+- Kept Gradle 8.12 and the existing Fabric Maven / Gradle Plugin Portal repositories.
