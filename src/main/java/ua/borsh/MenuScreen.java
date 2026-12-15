@@ -9,16 +9,34 @@ import org.lwjgl.glfw.GLFW;
 public class MenuScreen extends Screen {
     private static final String[] TABS = {"Визуал", "Частицы", "HUD", "3D", "Утилиты", "Party"};
     private static final int[][] GROUPS = {
-        {5,6,9,10,11,13,14,24,27,28,31,32,33,34,35,36,37,38},
+        {5,6,9,10,11,13,14,24,27,28,31,32,33,34,35,36,37,38,86},
         {42,43,44,45,46,47,48,49,50,51,52,53,54,56,57},
-        {0,1,2,3,4,15,18,20,21,22,23,29,59,60,61,62,63,64,65,66,67,68,69},
-        {7,8,39,40,41,55,58,70,71,72,73,74,75},
-        {12,16,17,19,25,26,30,76,77}
+        {0,1,2,3,4,15,18,20,21,22,23,29,59,60,61,62,63,64,65,66,67,68,69,80,87},
+        {7,8,39,40,41,55,58,70,71,72,73,74,75,81,82,83,85,88},
+        {12,16,17,19,25,26,30,76,77,78,79,84}
     };
     private static int tab;
     private final long opened = Util.getMeasuringTimeMs();
     private final float[] state = new float[Config.NAMES.length];
     private int scroll;
+    private static final int[] ORDER = {0, 1, 2, 3, 4, 5};
+    private int dragFrom = -1;
+    private double dragStartX;
+    private boolean dragMoved;
+    private static String query = "";
+    private boolean searchFocus;
+    private int[] results = new int[0];
+
+    private int[] group() { return query.isEmpty() ? GROUPS[tab] : results; }
+    private void research() {
+        String q = query.toLowerCase();
+        java.util.List<Integer> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < Config.NAMES.length; i++) if (Config.NAMES[i].toLowerCase().contains(q)) ids.add(i);
+        results = ids.stream().mapToInt(Integer::intValue).toArray();
+        scroll = 0;
+    }
+    private int sx() { return left() + 156; }
+    private int sw() { return panelW() - 156 - 14; }
 
     private int panelW() { return Math.min(520, Math.max(260, width - 18)); }
     private int panelH() { return Math.min(360, Math.max(220, height - 18)); }
@@ -29,13 +47,14 @@ public class MenuScreen extends Screen {
     private int contentTop() { return top() + 67; }
     private int footerTop() { return top() + panelH() - 78; }
     private int visibleRows() { return Math.max(1, (footerTop() - contentTop() - 7) / rowHeight()); }
-    private int rows() { return (GROUPS[tab].length + 1) / 2; }
+    private int rows() { return (group().length + 1) / 2; }
     private static boolean in(double mx, double my, int x, int y, int w, int h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
     public MenuScreen() {
         super(Text.literal("Borsh Visual"));
+        if (!query.isEmpty()) research();
         for (int i = 0; i < state.length; i++) state[i] = Config.ON[i] ? 1 : 0;
     }
 
@@ -64,16 +83,20 @@ public class MenuScreen extends Screen {
         int tabsX = x + 12;
         for (int i = 0; i < TABS.length; i++) {
             int tx = tabsX + i * (tabW + 4), ty = y + 48;
-            boolean selected = i == tab;
+            boolean selected = ORDER[i] == tab;
             boolean hover = in(mx, my, tx, ty, tabW, 21);
             Draw.round(c, tx, ty, tabW, 21, 7, selected ? 0xFF3A2425 : hover ? 0xFF2B1F20 : 0xFF211818);
-            c.drawCenteredTextWithShadow(textRenderer, TABS[i], tx + tabW / 2, ty + 7,
+            c.drawCenteredTextWithShadow(textRenderer, TABS[ORDER[i]], tx + tabW / 2, ty + 7,
                 selected || hover ? 0xFFFFFFFF : 0xFF908081);
             if (selected) Draw.round(c, tx + tabW / 2 - 12, ty + 19, 24, 2, 1, accent);
         }
+        if (dragFrom >= 0 && dragMoved) {
+            Draw.round(c, mx - tabW / 2, y + 48, tabW, 21, 7, 0xAA5D2629);
+            c.drawCenteredTextWithShadow(textRenderer, TABS[ORDER[dragFrom]], mx, y + 55, 0xFFFFFFFF);
+        }
         Draw.round(c, x + 12, y + 72, w - 24, 1, 1, 0x333A292A);
 
-        int[] group = GROUPS[tab];
+        int[] group = group();
         int colW = columnsWidth();
         int maxRows = visibleRows();
         String hint = "Нажми на функцию · ••• — параметры · колесо — прокрутка";
@@ -108,6 +131,11 @@ public class MenuScreen extends Screen {
             if (i == Config.theme) Draw.round(c, cx - 2, fy + 18, 18, 18, 9, 0xFFFFFFFF);
             Draw.round(c, cx, fy + 20, 14, 14, 7, 0xFF000000 | Config.COLORS[i]);
         }
+        int sbx = sx(), sby = fy + 18, sbw = sw();
+        Draw.round(c, sbx - 1, sby - 1, sbw + 2, 20, 7, searchFocus ? accent : 0x00000000);
+        Draw.round(c, sbx, sby, sbw, 18, 6, 0xFF211818);
+        String shown = query.isEmpty() ? "Поиск по всем функциям…" : query + (searchFocus && System.currentTimeMillis() / 500 % 2 == 0 ? "_" : "");
+        c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(shown, sbw - 12), sbx + 6, sby + 5, query.isEmpty() ? 0xFF7D6E6F : 0xFFFFFFFF);
         String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль", "Party", "Configs"};
         int gap = 4, bw = Math.min(76, Math.max(30, (w - 24 - gap * 6) / 7));
         int total = bw * 7 + gap * 6;
@@ -147,6 +175,17 @@ public class MenuScreen extends Screen {
             case 75 -> "анимированный плащ из собственной 3D-геометрии";
             case 76 -> "показывает короткие фразы друзей в уведомлениях";
             case 77 -> "показывает геометрические граффити-метки друзей";
+            case 78 -> "пишет в чат подобранные предметы";
+            case 79 -> "логгер пишет только предметы с именем или описанием";
+            case 80 -> "остров сверху: FPS/пинг и уведомления вместо watermark";
+            case 85 -> "хитбоксы существ только уголками";
+            case 86 -> "анимированная подсветка блока под прицелом";
+            case 87 -> "плавный селектор, скользящий между слотами хотбара";
+            case 88 -> "высокий светящийся маяк на метках Party";
+            case 82 -> "орбита из ромбов вокруг цели, быстрее и белее при ударе";
+            case 83 -> "траектория и точка падения жемчуга и бросаемых предметов";
+            case 84 -> "сам ест еду из хотбара при низком голоде";
+            case 81 -> "волна блоков при прыжке и приземлении";
             default -> "включить или открыть параметры";
         };
     }
@@ -154,16 +193,18 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         int x = left(), y = top(), w = panelW(), fy = footerTop();
+        if (Config.ON[80] && Hud.ISLAND[2] > 0 && in(mx, my, Hud.ISLAND[0], Hud.ISLAND[1], Hud.ISLAND[2], Hud.ISLAND[3])) {
+            client.setScreen(button == 1 ? new SettingsScreen(80) : new NotificationsScreen());
+            return true;
+        }
+        searchFocus = in(mx, my, sx(), fy + 18, sw(), 18);
+        if (searchFocus) return true;
         int tabW = Math.min(92, Math.max(30, (w - 48) / TABS.length));
         for (int i = 0; i < TABS.length; i++) {
             int tx = x + 12 + i * (tabW + 4), ty = y + 48;
-            if (in(mx, my, tx, ty, tabW, 21)) {
-                if (i == 5) client.setScreen(new PartyScreen());
-                else { tab = i; scroll = 0; }
-                return true;
-            }
+            if (in(mx, my, tx, ty, tabW, 21)) { dragFrom = i; dragStartX = mx; dragMoved = false; return true; }
         }
-        int[] group = GROUPS[tab];
+        int[] group = group();
         int colW = columnsWidth(), maxRows = visibleRows();
         for (int n = scroll * 2; n < group.length && n < (scroll + maxRows) * 2; n++) {
             int id = group[n], col = n % 2, row = n / 2 - scroll;
@@ -201,6 +242,31 @@ public class MenuScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (dragFrom >= 0) { if (Math.abs(mx - dragStartX) > 5) dragMoved = true; return true; }
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        if (dragFrom < 0) return super.mouseReleased(mx, my, button);
+        int tabW = Math.min(92, Math.max(30, (panelW() - 48) / TABS.length));
+        int from = dragFrom, to = Math.max(0, Math.min(TABS.length - 1, (int) Math.floor((mx - (left() + 12)) / (tabW + 4))));
+        dragFrom = -1;
+        if (dragMoved && to != from) {
+            int v = ORDER[from];
+            if (from < to) for (int k = from; k < to; k++) ORDER[k] = ORDER[k + 1];
+            else for (int k = from; k > to; k--) ORDER[k] = ORDER[k - 1];
+            ORDER[to] = v;
+        } else {
+            int id = ORDER[from];
+            if (id == 5) client.setScreen(new PartyScreen());
+            else { tab = id; scroll = 0; }
+        }
+        return true;
+    }
+
+    @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         int max = Math.max(0, rows() - visibleRows());
         scroll = Math.max(0, Math.min(max, scroll - (int)Math.signum(vertical)));
@@ -208,8 +274,21 @@ public class MenuScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(char chr, int mods) {
+        if (searchFocus && chr >= 32 && query.length() < 24) { query += chr; research(); return true; }
+        return super.charTyped(chr, mods);
+    }
+
+    @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if (key == GLFW.GLFW_KEY_ESCAPE) { close(); return true; }
+        if (searchFocus && key == GLFW.GLFW_KEY_BACKSPACE) {
+            if (!query.isEmpty()) { query = query.substring(0, query.length() - 1); research(); }
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE) {
+            if (searchFocus || !query.isEmpty()) { query = ""; searchFocus = false; research(); return true; }
+            close(); return true;
+        }
         return super.keyPressed(key, scan, mods);
     }
     @Override public void removed() { Config.save(); }

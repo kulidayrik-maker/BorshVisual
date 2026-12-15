@@ -23,6 +23,7 @@ public final class WorldVisuals {
         final int color, rings;
         final long created;
         final int delay;
+        boolean blocks;
         Wave(double x, double y, double z, int color, int rings, int delay) {
             this.x=x; this.y=y; this.z=z; this.color=color; this.rings=rings;
             this.delay=delay; this.created=System.currentTimeMillis();
@@ -66,6 +67,11 @@ public final class WorldVisuals {
             Config.color(70), segments, .55 + Config.VAL[70]*.7);
         if (Config.ON[71]) drawOrbit(lines, entry, player.getX(), player.getY()+.9, player.getZ(), player.age,
             Config.color(71), segments, .42 + Config.VAL[71] * .72);
+        float pt = mc.getRenderTickCounter().getTickDelta(true);
+        if (Config.ON[82]) { var tg = Modules.espTarget(); if (tg != null) drawTargetEsp(lines, entry, tg, pt, segments); }
+        if (Config.ON[83]) drawPredictions(mc, lines, entry);
+        if (Config.ON[85]) drawHitboxCorners(mc, lines, entry, player, pt);
+        if (Config.ON[86]) drawBlockOverlay(mc, lines, entry);
         drawWaves(lines, entry, segments);
         if (Config.ON[72] || Config.ON[73]) drawPlayerOverlays(mc, lines, entry, player);
         if (Config.ON[74]) drawDroppedItems(mc, lines, entry, player);
@@ -179,6 +185,17 @@ public final class WorldVisuals {
             line(out, e, x, y + .18, z - .18, x, y + .18, z + .18, withAlpha(color, 210));
             double topY = y + 2.35 + Math.sin(now * .004) * .08;
             circle(out, e, x, topY, z, .16, 16, color, 230, now * .0015);
+            if (Config.ON[88]) {
+                double hgt = 3 + Config.VAL[88] * 40, spin = now * .0012;
+                for (int k = 0; k < 4; k++) {
+                    double a = spin + k * Math.PI / 2, bx = x + Math.cos(a) * .22, bz = z + Math.sin(a) * .22;
+                    line(out, e, bx, y, bz, bx, y + hgt, bz, withAlpha(color, 150));
+                }
+                for (int k = 1; k <= 8; k++) {
+                    double yy = y + ((now * .0002 + k / 8.0) % 1.0) * hgt, rr = .22 + .1 * Math.sin(now * .003 + k);
+                    circle(out, e, x, yy, z, rr, 16, 0xFFFFFFFF, (int) (160 * (1 - (yy - y) / hgt)), spin * 2);
+                }
+            }
         }
     }
 
@@ -248,6 +265,14 @@ public final class WorldVisuals {
             line(out,e,middleX,y+height*.45,middleZ,bx,y,bz,withAlpha(color,120));
         }
         circle(out,e,x,y+.012,z,radius*1.04,segments,withAlpha(0xFFFFFFFF,115),115,rotation);
+        circle(out,e,x,y+.004,z,radius*1.12,segments,color,60,-rotation);
+        for (int i=0;i<6;i++) {
+            double a=rotation*3+Math.PI*2*i/6, px=x+Math.cos(a)*radius*1.08, pz=z+Math.sin(a)*radius*1.08;
+            double sp=.025+.015*Math.sin(age*.2+i);
+            line(out,e,px-sp,y+.02,pz,px+sp,y+.02,pz,withAlpha(0xFFFFFF,230));
+            line(out,e,px,y+.02-sp,pz,px,y+.02+sp,pz,withAlpha(0xFFFFFF,230));
+        }
+        line(out,e,x,y+height,z,x,y+height+.08+Math.sin(age*.1)*.02,z,withAlpha(0xFFFFFF,230));
     }
 
     private static void drawWings(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z,
@@ -321,6 +346,150 @@ public final class WorldVisuals {
         }
     }
 
+    public static synchronized void spawnBlockWave(double x, double y, double z, int color) {
+        Wave w = new Wave(x, y, z, color, 1, 0); w.blocks = true;
+        WAVES.add(w);
+        while (WAVES.size() > 12) WAVES.remove(0);
+    }
+
+    /** Block Wave: ring of block-aligned wire cells that rises and fades as it spreads out. */
+    private static void blockWave(VertexConsumer out, MatrixStack.Entry e, Wave w, double t) {
+        double radius = .5 + t * (2.2 + Config.VAL[81] * 4.0);
+        int cx = (int) Math.floor(w.x), cz = (int) Math.floor(w.z);
+        for (int dx = -7; dx <= 7; dx++) for (int dz = -7; dz <= 7; dz++) {
+            double d = Math.hypot(cx + dx + .5 - w.x, cz + dz + .5 - w.z);
+            double k = Math.abs(d - radius);
+            if (k > .75) continue;
+            double hgt = .05 + .3 * Math.cos(k / .75 * Math.PI / 2) * (1 - t);
+            int alpha = (int) (230 * (1 - t) * (1 - k / .75 * .6));
+            drawWireBox(out, e, new net.minecraft.util.math.Box(cx + dx + .04, w.y, cz + dz + .04,
+                cx + dx + .96, w.y + hgt, cz + dz + .96), w.color, alpha);
+        }
+    }
+
+    /** Hitbox Customizer: only the corners of entity hitboxes. */
+    private static void drawHitboxCorners(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e, net.minecraft.entity.Entity self, float pt) {
+        int col = withAlpha(Config.color(85), 235), n = 0;
+        for (var en : mc.world.getEntities()) {
+            if (!(en instanceof net.minecraft.entity.LivingEntity) || en == self || !en.isAlive()) continue;
+            if (en.squaredDistanceTo(self) > 48 * 48) continue;
+            if (++n > 64) break;
+            var b = en.getBoundingBox().offset(
+                net.minecraft.util.math.MathHelper.lerp(pt, en.prevX, en.getX()) - en.getX(),
+                net.minecraft.util.math.MathHelper.lerp(pt, en.prevY, en.getY()) - en.getY(),
+                net.minecraft.util.math.MathHelper.lerp(pt, en.prevZ, en.getZ()) - en.getZ());
+            double l = .1 + Config.VAL[85] * .3;
+            double cx = Math.min(l, (b.maxX - b.minX) / 2), cy = Math.min(l * 1.4, (b.maxY - b.minY) / 2), cz = Math.min(l, (b.maxZ - b.minZ) / 2);
+            for (int sx = 0; sx < 2; sx++) for (int sy = 0; sy < 2; sy++) for (int sz = 0; sz < 2; sz++) {
+                double x = sx == 0 ? b.minX : b.maxX, y = sy == 0 ? b.minY : b.maxY, z = sz == 0 ? b.minZ : b.maxZ;
+                double dx = sx == 0 ? cx : -cx, dy = sy == 0 ? cy : -cy, dz = sz == 0 ? cz : -cz;
+                line(out, e, x, y, z, x + dx, y, z, col);
+                line(out, e, x, y, z, x, y + dy, z, col);
+                line(out, e, x, y, z, x, y, z + dz, col);
+            }
+        }
+    }
+
+    /** Block Overlay: animated gradient outline on the block you look at, adjustable expansion. */
+    private static void drawBlockOverlay(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e) {
+        if (!(mc.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult bhr)
+            || bhr.getType() != net.minecraft.util.hit.HitResult.Type.BLOCK) return;
+        var pos = bhr.getBlockPos();
+        var shape = mc.world.getBlockState(pos).getOutlineShape(mc.world, pos);
+        net.minecraft.util.math.Box box = shape.isEmpty() ? new net.minecraft.util.math.Box(pos) : shape.getBoundingBox().offset(pos);
+        box = box.expand(.003 + Config.VAL[86] * .06);
+        long now = System.currentTimeMillis();
+        int c1 = Config.color(86);
+        double x0 = box.minX, y0 = box.minY, z0 = box.minZ, x1 = box.maxX, y1 = box.maxY, z1 = box.maxZ;
+        double[][] p = {{x0,y0,z0},{x1,y0,z0},{x1,y0,z1},{x0,y0,z1},{x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}};
+        int[][] edges = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+        for (int i = 0; i < edges.length; i++) {
+            float t = (float) ((Math.sin(now * .004 + i * .55) + 1) / 2);
+            int col = withAlpha(Draw.mix(c1, 0xFFFFFF, t * .8f) & 0xFFFFFF, 150 + (int) (t * 100));
+            double[] a = p[edges[i][0]], b = p[edges[i][1]];
+            line(out, e, a[0], a[1], a[2], b[0], b[1], b[2], col);
+        }
+        line(out, e, x0, y1, z0, x1, y1, z1, withAlpha(c1, 60));
+        line(out, e, x1, y1, z0, x0, y1, z1, withAlpha(c1, 60));
+    }
+
+    private static double espPhase;
+    private static long lastEsp;
+
+    private static void diamond(VertexConsumer out, MatrixStack.Entry e, double x, double y, double z, double s, int color) {
+        double[][] q = {{s,0,0},{0,0,s},{-s,0,0},{0,0,-s}};
+        for (int i = 0; i < 4; i++) {
+            double[] a = q[i], b = q[(i + 1) % 4];
+            line(out, e, x + a[0], y, z + a[2], x + b[0], y, z + b[2], color);
+            line(out, e, x, y + s * 1.5, z, x + a[0], y, z + a[2], color);
+            line(out, e, x, y - s * 1.5, z, x + a[0], y, z + a[2], color);
+        }
+    }
+
+    /** Target ESP, Orbit mode: three diamonds with trails orbit the target; faster and white when it gets hit. */
+    private static void drawTargetEsp(VertexConsumer out, MatrixStack.Entry e, net.minecraft.entity.LivingEntity t, float pt, int segments) {
+        double x = net.minecraft.util.math.MathHelper.lerp(pt, t.prevX, t.getX());
+        double y = net.minecraft.util.math.MathHelper.lerp(pt, t.prevY, t.getY());
+        double z = net.minecraft.util.math.MathHelper.lerp(pt, t.prevZ, t.getZ());
+        long now = System.currentTimeMillis();
+        double dt = Math.min(.1, (now - lastEsp) / 1000.0); lastEsp = now;
+        boolean hit = t.hurtTime > 0;
+        espPhase += dt * (hit ? 9.0 : 3.0) * (.5 + Config.VAL[82]);
+        int base = Config.color(82);
+        int col = hit ? Draw.mix(base, 0xFFFFFF, .75f) & 0xFFFFFF : base;
+        double r = t.getWidth() * .5 + .45, h = t.getHeight();
+        circle(out, e, x, y + .02, z, r * .9, segments, col, 110, espPhase * .3);
+        for (int k = 0; k < 3; k++) {
+            double prevX = 0, prevY = 0, prevZ = 0;
+            for (int j = 0; j <= 12; j++) {
+                double a = espPhase + k * Math.PI * 2 / 3 - j * .09;
+                double px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+                double py = y + h * (.5 + .42 * Math.sin(espPhase * .7 + k * 2.1 - j * .06));
+                if (j == 0) diamond(out, e, px, py, pz, .09, withAlpha(col, 235));
+                else line(out, e, prevX, prevY, prevZ, px, py, pz, withAlpha(col, 190 - j * 14));
+                prevX = px; prevY = py; prevZ = pz;
+            }
+        }
+    }
+
+    /** Predictions: flight path and landing spot of thrown pearls plus the item you hold. */
+    private static void drawPredictions(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e) {
+        int col = Config.color(83), n = 0;
+        for (var en : mc.world.getEntities()) {
+            if (!(en instanceof net.minecraft.entity.projectile.thrown.EnderPearlEntity)) continue;
+            if (++n > 8) break;
+            trajectory(mc, out, e, en, en.getPos(), en.getVelocity(), col);
+        }
+        var p = mc.player;
+        var held = p.getMainHandStack();
+        if (held.isOf(net.minecraft.item.Items.ENDER_PEARL) || held.isOf(net.minecraft.item.Items.SNOWBALL) || held.isOf(net.minecraft.item.Items.EGG)) {
+            var dir = net.minecraft.util.math.Vec3d.fromPolar(p.getPitch(), p.getYaw()).normalize();
+            var pv = p.getVelocity();
+            trajectory(mc, out, e, p, p.getEyePos().subtract(0, .1, 0),
+                dir.multiply(1.5).add(pv.x, p.isOnGround() ? 0 : pv.y, pv.z), col);
+        }
+    }
+
+    private static void trajectory(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e, net.minecraft.entity.Entity src,
+                                   net.minecraft.util.math.Vec3d start, net.minecraft.util.math.Vec3d vel, int col) {
+        var pos = start; var v = vel;
+        for (int i = 0; i < 120; i++) {
+            var next = pos.add(v);
+            var hit = mc.world.raycast(new net.minecraft.world.RaycastContext(pos, next,
+                net.minecraft.world.RaycastContext.ShapeType.COLLIDER, net.minecraft.world.RaycastContext.FluidHandling.NONE, src));
+            boolean end = hit.getType() != net.minecraft.util.hit.HitResult.Type.MISS;
+            var np = end ? hit.getPos() : next;
+            line(out, e, pos.x, pos.y, pos.z, np.x, np.y, np.z, withAlpha(col, 230 - i * 2));
+            if (end) {
+                circle(out, e, np.x, np.y + .02, np.z, .4, 20, col, 220, 0);
+                drawWireBox(out, e, new net.minecraft.util.math.Box(np.x - .25, np.y, np.z - .25, np.x + .25, np.y + .5, np.z + .25), col, 200);
+                break;
+            }
+            pos = next; v = v.multiply(.99).add(0, -.03, 0);
+            if (pos.y < mc.world.getBottomY() - 10) break;
+        }
+    }
+
     private static void drawWaves(VertexConsumer out, MatrixStack.Entry e, int segments) {
         long now=System.currentTimeMillis();
         synchronized (WorldVisuals.class) {
@@ -331,6 +500,7 @@ public final class WorldVisuals {
                 if(age<0) continue;
                 if(age>WAVE_LIFE_MS) { it.remove(); continue; }
                 double t=age/(double)WAVE_LIFE_MS;
+                if(wave.blocks) { blockWave(out,e,wave,t); continue; }
                 double radius=.25+t*(1.15+(wave.rings-1)*.25);
                 int alpha=(int)(220*(1-t));
                 for(int r=0;r<wave.rings;r++) {

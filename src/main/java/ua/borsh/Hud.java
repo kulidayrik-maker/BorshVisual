@@ -47,7 +47,8 @@ public class Hud {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.options.hudHidden) return;
         int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight(), y = 6;
-        toasts(c, w, h);
+        if (!Config.ON[80]) toasts(c, w, h);
+        if (Config.ON[80]) drawIsland(c, mc, w);
         sampleGraphs(mc);
         if (Config.ON[59]) drawCompass(c, mc, w);
         int graphTop = Config.ON[59] ? 42 : 8;
@@ -60,12 +61,13 @@ public class Hud {
         if (Config.ON[67]) indicator(c, w - 82, 73, "SPRINT", mc.player.isSprinting());
         if (Config.ON[68]) indicator(c, w - 82, 95, "SNEAK", mc.player.isSneaking());
         if (Config.ON[64]) drawCrosshair(c, mc, w, h);
+        if (Config.ON[87]) drawHotbarAnim(c, mc, w, h);
         drawHitMarker(c, w, h, now());
         drawDamageFlash(c, w, h, now());
         if (Config.ON[15]) target(c, mc, w / 2 + 20 + Config.POS[2][0], h / 2 + 12 + Config.POS[2][1]);
         c.getMatrices().push();
         c.getMatrices().translate(Config.POS[0][0], Config.POS[0][1], 0);
-        if (Config.ON[0]) y = label(c, "BORSH VISUAL  ✦  1.21.4", y);
+        if (Config.ON[0] && !Config.ON[80]) y = label(c, "BORSH VISUAL  ✦  1.21.4", y);
         if (Config.ON[1]) {
             var entry = mc.getNetworkHandler() == null ? null : mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
             y = label(c, mc.getCurrentFps() + " FPS | " + (entry == null ? 0 : entry.getLatency()) + " ms", y);
@@ -170,6 +172,41 @@ public class Hud {
     private static int graphCursor;
     private static long lastGraphSample;
 
+    private static float islandW = 120f;
+    public static final int[] ISLAND = new int[4];
+
+    /** Dynamic Island: compact pill with FPS/ping that expands to show the latest notification. */
+    private static void drawIsland(DrawContext c, MinecraftClient mc, int w) {
+        var tr = mc.textRenderer;
+        var list = notifications();
+        Notification n = list.isEmpty() ? null : list.get(0);
+        boolean show = n != null && now() - n.createdAt < 3500;
+        String info = mc.getCurrentFps() + " FPS  |  " + currentPing(mc) + " ms";
+        String msg = show ? n.message : info;
+        int target = Math.min(w - 20, Math.max(show ? 150 : 120, tr.getWidth(msg) + 52));
+        islandW += (target - islandW) * 0.2f;
+        int iw = (int) islandW, ih = show ? 22 : 18, ix = (w - iw) / 2, iy = 5;
+        ISLAND[0] = ix; ISLAND[1] = iy; ISLAND[2] = iw; ISLAND[3] = ih;
+        int accent = 0xFF000000 | Config.color(80);
+        Draw.round(c, ix, iy, iw, ih, ih / 2, 0xE6080405);
+        Draw.round(c, ix + 8, iy + ih / 2 - 3, 6, 6, 3, accent);
+        c.drawTextWithShadow(tr, "BV", ix + 19, iy + (ih - 8) / 2, 0xFFFFFFFF);
+        c.drawTextWithShadow(tr, tr.trimToWidth(msg, iw - 48), ix + 36, iy + (ih - 8) / 2, show ? 0xFFFFFFFF : 0xFFC9BDBE);
+    }
+
+    /** Animations: smooth glowing selector that slides between hotbar slots. */
+    private static void drawHotbarAnim(DrawContext c, MinecraftClient mc, int w, int h) {
+        float target = w / 2f - 91 + mc.player.getInventory().selectedSlot * 20;
+        if (hotbarX < 0) hotbarX = target;
+        hotbarX += (target - hotbarX) * (0.15f + Config.VAL[87] * 0.4f);
+        int x = Math.round(hotbarX), y = h - 22, col = 0xFF000000 | Config.color(87);
+        Draw.round(c, x - 3, y - 3, 26, 26, 6, 0x33000000 | (col & 0xFFFFFF));
+        c.fill(x - 1, y - 1, x + 21, y, col);
+        c.fill(x - 1, y + 20, x + 21, y + 21, col);
+        c.fill(x - 1, y, x, y + 20, col);
+        c.fill(x + 20, y, x + 21, y + 20, col);
+    }
+
     private static int currentPing(MinecraftClient mc) {
         if (mc.getNetworkHandler() == null || mc.player == null) return 0;
         var entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
@@ -243,11 +280,17 @@ public class Hud {
         c.drawCenteredTextWithShadow(mc.textRenderer, "ATTACK " + Math.round(progress * 100) + "%", w / 2, y - 11, 0xFFE7E2F2);
     }
 
+    private static float crossGap = 3f;
+    private static float hotbarX = -1f;
+
     private static void drawCrosshair(DrawContext c, MinecraftClient mc, int w, int h) {
         if (!mc.options.getPerspective().isFirstPerson()) return;
         int cx = w / 2, cy = h / 2;
         float attack = mc.player.getAttackCooldownProgress(0f);
-        int gap = 3 + (int) (attack * (2 + Config.VAL[64] * 5));
+        double speed = Math.hypot(mc.player.getX() - mc.player.prevX, mc.player.getZ() - mc.player.prevZ);
+        float targetGap = 3 + attack * (2 + Config.VAL[64] * 5) + (float) Math.min(3.0, speed * 9) + (mc.player.isOnGround() ? 0 : 2);
+        crossGap += (targetGap - crossGap) * 0.25f;
+        int gap = Math.round(crossGap);
         int len = 4 + (int) (Config.VAL[64] * 8);
         int color = mc.targetedEntity != null ? 0xFFFF626E : (0xFF000000 | Config.color(64));
         int edge = 0xAA0E0808;
@@ -259,6 +302,7 @@ public class Hud {
         c.fill(cx + gap, cy, cx + gap + len, cy + 1, color);
         c.fill(cx, cy - gap - len, cx + 1, cy - gap, color);
         c.fill(cx, cy + gap, cx + 1, cy + gap + len, color);
+        c.fill(cx - 2, cy - 2, cx + 3, cy + 3, edge);
         c.fill(cx - 1, cy - 1, cx + 2, cy + 2, 0xFFEFEAF7);
     }
 

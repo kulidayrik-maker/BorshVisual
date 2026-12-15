@@ -85,6 +85,8 @@ public class Borsh implements ClientModInitializer {
             }
             if (mc.currentScreen != null && mc.currentScreen.getClass() == net.minecraft.client.gui.screen.TitleScreen.class) mc.setScreen(new BorshTitle());
             if (mc.player == null || mc.world == null || mc.isPaused()) return;
+            PickupLogger.tick(mc);
+            Modules.tick(mc);
             if (++killConfigPoll >= 20) {
                 killConfigPoll = 0;
                 try {
@@ -139,6 +141,8 @@ public class Borsh implements ClientModInitializer {
             if (jumped && Config.ON[7]) WorldVisuals.spawnWave(p.getX(), p.getY() + .045, p.getZ(), Config.color(7), 1, 0);
             if (jumped && Config.ON[39]) WorldVisuals.spawnWave(p.getX(), p.getY() + .055, p.getZ(), Config.color(39), 2, 0);
             if (landed && Config.ON[40]) WorldVisuals.spawnWave(p.getX(), p.getY() + .045, p.getZ(), Config.color(40), 2, 0);
+            if (jumped && Config.ON[81]) WorldVisuals.spawnBlockWave(p.getX(), p.getY() + .02, p.getZ(), Config.color(81));
+            if (landed && Config.ON[81]) WorldVisuals.spawnBlockWave(p.getX(), p.getY() + .02, p.getZ(), Config.color(81));
             if (jumped && Config.ON[55]) WorldVisuals.spawnWave(p.getX(), p.getY() + .065, p.getZ(), Config.color(55), 1, 120);
             if (Config.ON[42] && moved && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME,0,.025,0);
             if (Config.ON[43] && p.isSprinting() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.CLOUD,0,.01,0);
