@@ -6,6 +6,7 @@ const CODE_RE = /^BV-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const HASH_RE = /^[a-f0-9]{16,64}$/;
 const UUID_RE = /^[0-9a-fA-F-]{32,36}$/;
 const ALLOWED_PRESENCE = new Set([
+  "mc",
   "n","p","c","a","w","ae","we","hat","headHalo","halo","orbit","e","t","f","party","q","qt",
   "gx","gy","gz","gf","gi","gt","gd","cape","pc","pr","md","mx","my","mz","mt","ph","pt"
 ]);

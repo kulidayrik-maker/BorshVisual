@@ -95,22 +95,20 @@ function setModelCosmetic(item){
     material=new THREE.MeshBasicMaterial({map:texture||null,color:texture?0xffffff:0xff7777,transparent:true,alphaTest:.02,side:THREE.DoubleSide,depthWrite:true});
     const root=buildBoneTree(geo,material,geo.description?.texture_width||64,geo.description?.texture_height||64);
     root.rotation.z=Math.PI;root.rotation.y+=THREE.MathUtils.degToRad(Number(mj.yaw||0));root.rotation.x+=THREE.MathUtils.degToRad(Number(mj.pitch||0));root.rotation.z+=THREE.MathUtils.degToRad(Number(mj.roll||0));
-    // Use Pulse's original attachment semantics: pos=2 is head, pos=1 is body.
-    // Pets are body-attached companions too; they must rotate and move with the player,
-    // not be spawned as a separate scene object outside the preview camera.
     const scale=Number(mj.previewScale||mj.scale||1);root.scale.setScalar(Math.max(.05,Math.min(3,scale)));
-    const pos=Number(mj.pos||1),bodyOffset=pos===1?-0.3*16:0;
-    const offset=new THREE.Vector3(Number(mj.x||0)*16,Number(mj.y||0)*16+Number(mj.previewY||0)*16+bodyOffset,Number(mj.z||0)*16);
-    const target=pos===2?viewer.playerObject.skin.head:viewer.playerObject.skin.body;
-    root.position.copy(offset);target.add(root);
-    activeModelRig={root,texture,material,pet:item.type==="pet",basePosition:offset.clone(),baseYaw:root.rotation.y,textureAnimation:mj.textureAnimation||null};
-    activeModelBorn=performance.now();
+    const pos=Number(mj.pos||1),offset= new THREE.Vector3(Number(mj.x||0)*16,Number(mj.y||0)*16+Number(mj.previewY||0)*16,Number(mj.z||0)*16);
+    if(item.type==="pet"){
+      root.scale.multiplyScalar(.72);activeModelRig={root,texture,material,pet:true,textureAnimation:mj.textureAnimation||null};viewer.scene.add(root);root.position.set(anchor.x+4,anchor.y+1,7);activeModelBorn=performance.now();
+    }else{
+      const target=pos===2?viewer.playerObject.skin.head:viewer.playerObject.skin.body;
+      root.position.copy(offset);target.add(root);activeModelRig={root,texture,material,pet:false,textureAnimation:mj.textureAnimation||null};
+    }
   }catch(err){console.warn("Borsh 3D cosmetic preview failed",err);if(material)material.dispose();if(texture)texture.dispose();}
 }
 function tick(now){
   requestAnimationFrame(tick);lookTick();animateWings(wingRig,now);
   if(petGroup){const t=now/1000,age=Math.min(1,(now-petBorn)/450),pop=age<1?1+2.2*Math.pow(age-1,3)+1.2*Math.pow(age-1,2):1;petGroup.position.set(anchor.x+Math.sin(t*.9)*2.2,anchor.y+Math.sin(t*1.7)*1.6,7+Math.cos(t*.9)*3);petGroup.rotation.y=Math.sin(t*.8)*.55;petGroup.scale.setScalar(Math.max(.001,pop));}
-  if(activeModelRig?.pet&&activeModelRig.basePosition){const t=now/1000;activeModelRig.root.position.y=activeModelRig.basePosition.y+Math.sin(t*1.8)*.35;activeModelRig.root.rotation.y=activeModelRig.baseYaw+Math.sin(t*.7)*.12;}
+  if(activeModelRig?.pet){const t=now/1000;activeModelRig.root.position.set(anchor.x+4+Math.sin(t*.8)*1.1,anchor.y+Math.sin(t*1.8)*1.2,7+Math.cos(t*.8)*1.3);activeModelRig.root.rotation.y=Math.sin(t*.7)*.4;}
   if(activeModelRig?.textureAnimation&&activeModelRig.texture){const a=activeModelRig.textureAnimation,count=Math.max(1,Number(a.frameCount)||1),duration=Math.max(1,Number(a.frameTime)||5),frame=Math.floor(now/50/duration)%count;activeModelRig.texture.offset.y=1-(frame+1)/count;}
   if(activeModelRig?.root?.userData?.wingNodes?.length){const t=now/1000;activeModelRig.root.userData.wingNodes.forEach((g,i)=>{g.rotation.z+=((Math.sin(t*3+i*Math.PI)*.06)-g.rotation.z)*.025;});}
 }

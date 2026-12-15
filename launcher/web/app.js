@@ -70,7 +70,7 @@ const mock = (() => {
     add_profile: n => ok({ok:false,error:"Добавление профилей доступно в приложении."}),
     select_profile: n => ok({ok:false,error:"Переключение профилей доступно в приложении."}),
     remove_profile: n => ok({ok:false,error:"Удаление профилей доступно в приложении."}),
-    set_pet: i => ok(st.pet = i), set_cosmetic: i => ok(st.cosmetic = i), set_model_cosmetic: i => ok(st.model_cosmetic = i), set_kill_effect: v => ok(st.kill_effect = v), preview_kill_effect: () => ok(true), set_ram: g => ok(st.ram = g),
+    set_pet: i => ok(st.pet = i), set_cosmetic: i => ok(st.cosmetic = i), set_model_cosmetic: i => ({ok:true,id:i,equipped:true,slots:(st.model_slots={...(st.model_slots||{}),pet:i})}), set_kill_effect: v => ok(st.kill_effect = v), preview_kill_effect: () => ok(true), set_ram: g => ok(st.ram = g),
     pick_skin: () => ok({ ok: false, cancelled: true }),
     fetch_skin: () => ok({ ok: false, error: "В демо-режиме недоступно" }),
     friends: () => ok({ ok: true, friends: [...st.friends] }),
@@ -246,8 +246,10 @@ function syncWings() {
 }
 let catalogFilter = "all", modFilter = "all", catalogSelected = 0;
 let pulseModelItems = [], pulseModelsLoaded = false, modelCatalogSelected = 0;
-const MODEL_CATEGORY = {wings:"Крылья",hat:"Головные аксессуары",bodywear:"Рюкзаки и аксессуары",pet:"Питомцы"};
-const MODEL_ICON = {wings:"🪽",hat:"👑",bodywear:"🎒",pet:"🐾"};
+const MODEL_CATEGORY = {wings:"Крылья",hat:"Головные аксессуары",bodywear:"Рюкзаки и аксессуары",pet:"Питомцы",cape:"Плащи"};
+const MODEL_ICON = {wings:"🪽",hat:"👑",bodywear:"🎒",pet:"🐾",cape:"🧣"};
+const equippedIds=()=>new Set(Object.values(S?.model_slots||{}).map(Number));
+const capeStyle=x=>`background-image:url(data:image/png;base64,${x.texture})`;
 async function loadPulseModelCatalog(){
   if(pulseModelsLoaded)return pulseModelItems;
   try{
@@ -256,8 +258,8 @@ async function loadPulseModelCatalog(){
     const data=await response.json();
     pulseModelItems=Array.isArray(data.items)?data.items:[];
     pulseModelsLoaded=true;
-    if(!modelCatalogSelected&&S?.model_cosmetic)modelCatalogSelected=Number(S.model_cosmetic)||0;
-    if(modelCatalogSelected){const saved=pulseModelItems.find(x=>x.id===modelCatalogSelected);if(saved)BorshViewer.setModelCosmetic(saved);}
+    if(!modelCatalogSelected){const first=Object.values(S?.model_slots||{})[0];if(first)modelCatalogSelected=Number(first)||0;}
+    if(modelCatalogSelected){const saved=pulseModelItems.find(x=>x.id===modelCatalogSelected);if(saved&&saved.type!=="cape")BorshViewer.setModelCosmetic(saved);}
     return pulseModelItems;
   }catch(error){console.error("Pulse model catalog unavailable",error);toast("Каталог 3D-моделей", "Не удалось загрузить каталог моделей.", true);return [];}
 }
@@ -268,9 +270,9 @@ function renderCatalog(){
     const q=( $("#cosmeticSearch")?.value||"").trim().toLocaleLowerCase("ru");
     let items=pulseModelItems.filter(x=>(catalogFilter==="all"||x.type===catalogFilter)&&(!q||(x.name+" "+(x.author||"")).toLocaleLowerCase("ru").includes(q)));
     if($("#cosmeticSort")?.value==="az")items.sort((a,b)=>a.name.localeCompare(b.name,"ru"));
-    const activeId=Number(S?.model_cosmetic||0);
+    const worn=equippedIds();
     $("#catalogCount").textContent=`${items.length} / ${pulseModelItems.length} моделей`;
-    grid.innerHTML=items.map(x=>`<button class="cosmetic-card model-card${x.id===activeId?" equipped":""}${x.id===modelCatalogSelected?" focused":""}" data-model-id="${x.id}"><span class="model-card-art">${MODEL_ICON[x.type]||"◆"}</span><span class="cosmetic-card-meta"><span class="model-card-type">${escapeHtml(MODEL_CATEGORY[x.type]||x.type)}</span><span class="cosmetic-unlocked">3D MODEL</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.author||"Автор не указан")}</small><span class="cosmetic-card-foot">${x.id===activeId?"✓ Надето":"Примерить"}<i>›</i></span></button>`).join("")||`<div class="empty-state">Ничего не найдено. Попробуй другой запрос.</div>`;
+    grid.innerHTML=items.map(x=>`<button class="cosmetic-card model-card${worn.has(x.id)?" equipped":""}${x.id===modelCatalogSelected?" focused":""}" data-model-id="${x.id}"><span class="model-card-art">${x.type==="cape"?`<i class="cape-thumb" style="${capeStyle(x)}"></i>`:(MODEL_ICON[x.type]||"◆")}</span><span class="cosmetic-card-meta"><span class="model-card-type">${escapeHtml(MODEL_CATEGORY[x.type]||x.type)}</span><span class="cosmetic-unlocked">3D MODEL</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.author||"Автор не указан")}</small><span class="cosmetic-card-foot">${worn.has(x.id)?"✓ Надето":"Примерить"}<i>›</i></span></button>`).join("")||`<div class="empty-state">Ничего не найдено. Попробуй другой запрос.</div>`;
     $$(".model-card",grid).forEach(b=>b.onclick=()=>{modelCatalogSelected=Number(b.dataset.modelId);updateCatalogPreview();renderCatalog();});
     if(!modelCatalogSelected&&items.length)modelCatalogSelected=items[0].id;
     updateCatalogPreview();
@@ -278,18 +280,29 @@ function renderCatalog(){
 }
 function updateCatalogPreview(){
   const item=pulseModelItems.find(x=>x.id===modelCatalogSelected);
-  const activeId=Number(S?.model_cosmetic||0);
+  const worn=equippedIds();
+  const stage=$("#catalogPreviewModel");
+  let cp=$("#capePrev");
   if(!item){$("#catalogSelectedName").textContent="Выбери модель";$("#catalogSelectedDesc").textContent="Загружаем каталог 3D-косметики…";return;}
+  const isWorn=worn.has(item.id), count=worn.size;
   $("#catalogSelectedName").textContent=item.name;
-  $("#catalogSelectedDesc").textContent=modelCosmeticDescription(item);
-  $("#catalogSelectedState").textContent=item.id===activeId?"Уже выбрана в лаунчере":"3D-модель загружена для примерки";
-  $("#catalogApply").textContent=item.id===activeId?"Уже выбрано":"Надеть в игре";
-  $("#catalogApply").disabled=item.id===activeId;
-  if(window.BorshViewer?.setModelCosmetic)BorshViewer.setModelCosmetic(item);
+  $("#catalogSelectedDesc").textContent=modelCosmeticDescription(item)+(count?` · надето сейчас: ${count}`:"");
+  $("#catalogSelectedState").textContent=isWorn?"Надето: увидишь в игре, друзья тоже":(item.type==="cape"?"Плащ виден в игре (в лаунчере показана текстура)":"3D-модель загружена для примерки");
+  $("#catalogApply").textContent=isWorn?"Снять":"Надеть в игре";
+  $("#catalogApply").disabled=false;
+  if(item.type==="cape"){
+    if(window.BorshViewer?.clearModelCosmetic)BorshViewer.clearModelCosmetic();
+    if(!cp&&stage){cp=document.createElement("div");cp.id="capePrev";stage.appendChild(cp);}
+    if(cp){cp.hidden=false;cp.style.backgroundImage=`url(data:image/png;base64,${item.texture})`;}
+  }else{
+    if(cp)cp.hidden=true;
+    if(window.BorshViewer?.setModelCosmetic)BorshViewer.setModelCosmetic(item);
+  }
   $("#catalogApply").onclick=async()=>{
     const result=await api.set_model_cosmetic(item.id);
     if(result&&result.ok===false)return toast("Не удалось применить косметику",result.error||"",true);
-    S.model_cosmetic=item.id;renderCatalog();toast("Косметика сохранена",`${item.name}. Она будет загружена модом при запуске Minecraft.`);
+    S.model_slots=result.slots||{};renderCatalog();
+    toast(result.equipped?"Надето":"Снято",result.equipped?`${item.name}. Загрузится при запуске Minecraft, друзья с Borsh Visual тоже увидят.`:item.name);
   };
 }
 

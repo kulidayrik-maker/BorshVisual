@@ -47,8 +47,8 @@ public final class WorldVisuals {
         int segments = Config.ON[34] ? 28 : 56;
         matrices.push();
         matrices.translate(-camera.x, -camera.y, -camera.z);
-        // Selected 3D accessory from the launcher catalogue (local player, third person only).
-        ModelCosmetics.render(mc, matrices, provider, player, thirdPerson);
+        // 3D-аксессуары из каталога Pulse: мои (от третьего лица) и друзей с Borsh Visual.
+        ModelCosmetics.renderAll(mc, matrices, provider, thirdPerson);
         MatrixStack.Entry entry = matrices.peek();
         VertexConsumer lines = provider.getBuffer(RenderLayer.getLines());
 
