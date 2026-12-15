@@ -3912,7 +3912,7 @@ function hModelRender(){
         if(frameCount>1){tex.wrapT=1000;tex.repeat.y=1/frameCount;tex.offset.y=1-1/frameCount;}
         var material=new Xs({map:tex,transparent:true,alphaTest:.02,side:2,depthWrite:true});
         var uvTextureHeight=Number(mj.textureAnimation&&mj.textureAnimation.frameHeight)||Number(geo.description&&geo.description.texture_height)||64,rig=hModelBuildBones(geo,material,(geo.description&&geo.description.texture_width)||64,uvTextureHeight);
-        rig.rotation.order="YXZ";rig.rotation.set((Number(mj.pitch)||0)*Math.PI/180,(Number(mj.yaw)||0)*Math.PI/180,(Number(mj.roll)||0)*Math.PI/180,"YXZ");
+        rig.rotation.order="ZYX";rig.rotation.set((Number(mj.pitch)||0)*Math.PI/180,(Number(mj.yaw)||0)*Math.PI/180,(Number(mj.roll)||0)*Math.PI/180,"ZYX");
         var previewScale=Number(mj.previewScale)||0,modelScale=Number(mj.scale)||1;
         var authored=Math.max(.05,Math.min(3,previewScale>0&&Math.abs(previewScale-1)>.0001?previewScale:modelScale)),scale=hPreviewFit(rig,requestedItem.type,authored);
         // Pet and head models keep their authored front/back orientation.
@@ -3935,7 +3935,7 @@ function hModelSet(item){
   if(hModelItem&&We){hRemoveLegacyWings();hRemoveLegacyPet();}
   hModelRender();
 }
-function hModelTick(now){if(hModelRig&&hModelPet&&hModelBasePosition){var t=now/1e3;hModelRig.position.y=hModelBasePosition.y+Math.sin(t*1.8)*.35;hModelRig.rotation.y=hModelBaseYaw+Math.sin(t*.7)*.12}if(hModelTextureAnimation&&hModelTexture){var a=hModelTextureAnimation,count=Math.max(1,Number(a.frameCount)||1),duration=Math.max(1,Number(a.frameTime)||5),frame=Math.floor(now/50/duration)%count;hModelTexture.offset.y=1-(frame+1)/count;}if(hModelType==="wings"&&hModelRig&&hModelRig.userData&&hModelRig.userData.hWings){var t=now/1e3;hModelRig.userData.hWings.forEach((g,i)=>{var base=Number(g.userData.hBaseRotationZ)||0;var target=base+Math.sin(t*3+i*Math.PI)*.06;g.rotation.z+=(target-g.rotation.z)*.025})}}
+var hModelLastTick=0;function hModelTick(now){var dt=hModelLastTick?Math.min(.05,Math.max(.001,(now-hModelLastTick)/1e3)):1/60;hModelLastTick=now;var ease=1-Math.exp(-12*dt);if(hModelRig&&hModelPet&&hModelBasePosition){var t=now/1e3;hModelRig.position.y=hModelBasePosition.y+Math.sin(t*1.25)*.22;hModelRig.rotation.y=hModelBaseYaw+Math.sin(t*.55)*.08}if(hModelTextureAnimation&&hModelTexture){var a=hModelTextureAnimation,count=Math.max(1,Number(a.frameCount)||1),duration=Math.max(1,Number(a.frameTime)||5),frame=Math.floor(now/50/duration)%count;hModelTexture.offset.y=1-(frame+1)/count;}if(hModelType==="wings"&&hModelRig&&hModelRig.userData&&hModelRig.userData.hWings){var t=now/1e3;hModelRig.userData.hWings.forEach((g,i)=>{var base=Number(g.userData.hBaseRotationZ)||0;var target=base+Math.sin(t*2.35+i*Math.PI)*.045;g.rotation.z+=(target-g.rotation.z)*ease})}}
 var yg={PETS:Er,init(i,e,t){return We=new Sr({canvas:i,width:e,height:t,fov:32,zoom:.86,animation:po.idle()}),We.controls.enableZoom=!1,We.controls.enablePan=!1,We.playerWrapper.rotation.y=-.45,We.autoRotateSpeed=.6,We},async setSkin(i,e){await We.loadSkin(i,{model:e||"auto-detect"}),_g(),hModelRender()},setPet(i){
   if(!We)return;
   hRemoveLegacyPet();

@@ -174,10 +174,10 @@ public final class ModelCosmetics {
                 matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(player.getPitch()));
             }
             matrices.translate(x, y + (headMounted ? 0f : -0.3f), z);
-            // Pulse root order: Y yaw -> X pitch -> Z roll. Preserve pitch sign.
+            // Match Pulse's original transform order: roll(Z) -> yaw(Y) -> pitch(X).
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(roll));
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitch));
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(roll));
             matrices.scale(scale, scale, scale);
 
             VertexConsumer out = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(TEXTURE_ID));

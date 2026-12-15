@@ -46,9 +46,9 @@ const mock = (() => {
   const st = { nick: "Borsh", pet: 0, cosmetic: 0, model_cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
   const ok = v => new Promise(r => setTimeout(() => r(v), 60));
   return {
-    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "3.1.2-v25.2.2", skin: window.DEFAULT_SKIN, model: "auto-detect",
+    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "3.1.11-v25.4.1", skin: window.DEFAULT_SKIN, model: "auto-detect",
       mc_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft", inst_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft\\borsh", mc_found: true,
-      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.8.9-v25.2.2", installed_mod_version: "1.8.9-v25.2.2", mod_needs_update: false }),
+      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.8.18-v25.4.1", installed_mod_version: "1.8.18-v25.4.1", mod_needs_update: false }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
     account_status: () => ok({required:true,authenticated:false,username:"",server_configured:false}),
@@ -292,6 +292,9 @@ function syncWings() {
 }
 let catalogFilter = "all", modFilter = "all", catalogSelected = 0;
 let pulseModelItems = [], pulseModelsLoaded = false, modelCatalogSelected = 0;
+// Serialize equipment writes so rapid clicks always leave the last clicked item equipped.
+let wearableQueue = Promise.resolve();
+let wearableRequestToken = 0;
 const MODEL_CATEGORY = {wings:"Крылья",hat:"Головные аксессуары",bodywear:"Рюкзаки и аксессуары",pet:"Питомцы"};
 const MODEL_ICON = {wings:"🪽",hat:"👑",bodywear:"🎒",pet:"🐾"};
 async function loadPulseModelCatalog(){
@@ -311,57 +314,107 @@ async function loadPulseModelCatalog(){
   }catch(error){console.error("Pulse model catalog unavailable",error);toast("Каталог 3D-моделей", "Не удалось загрузить каталог моделей.", true);return [];}
 }
 function modelCosmeticDescription(item){return `${MODEL_CATEGORY[item.type]||"3D-косметика"} · автор: ${item.author||"не указан"}`;}
+function enqueueWearableWrite(task){
+  const next=wearableQueue.then(task,task);
+  wearableQueue=next.catch(()=>{});
+  return next;
+}
+async function equipModelCosmetic(item){
+  if(!item||!Number.isFinite(Number(item.id)))return;
+  const token=++wearableRequestToken;
+  modelCatalogSelected=Number(item.id);
+  // Instant local preview; the same click also writes the selected model to the
+  // launcher config consumed by the Minecraft mod. No second Apply action.
+  if(window.BorshViewer?.setModelCosmetic){
+    BorshViewer.setPet(0);BorshViewer.setWings(-1);BorshViewer.setModelCosmetic(item);
+  }
+  const stateEl=$('#catalogSelectedState');
+  if(stateEl)stateEl.textContent='Надеваем автоматически…';
+  const removeButton=$('#catalogRemove');if(removeButton)removeButton.hidden=false;
+  try{
+    await enqueueWearableWrite(async()=>{
+      const result=await api.set_model_cosmetic(Number(item.id));
+      if(result&&result.ok===false)throw new Error(result.error||'Не удалось сохранить косметику');
+      S.model_cosmetic=Number(item.id);S.pet=0;S.cosmetic=0;
+    });
+    if(token===wearableRequestToken){
+      S.model_cosmetic=Number(item.id);S.pet=0;S.cosmetic=0;
+      if(window.BorshViewer?.setModelCosmetic){BorshViewer.setPet(0);BorshViewer.setWings(-1);BorshViewer.setModelCosmetic(item);}
+      toast('Косметика надета',`${item.name}. Предыдущий предмет заменён.`);
+      renderCatalog();renderPets();renderCosmetics();syncWings();
+    }
+  }catch(error){
+    if(token===wearableRequestToken){
+      toast('Не удалось надеть косметику',String(error?.message||error),true);
+      const activeId=Number(S?.model_cosmetic||0);
+      modelCatalogSelected=activeId;
+      const active=pulseModelItems.find(x=>Number(x.id)===activeId);
+      if(active&&window.BorshViewer?.setModelCosmetic)BorshViewer.setModelCosmetic(active);
+      else if(window.BorshViewer?.clearModelCosmetic)BorshViewer.clearModelCosmetic();
+      renderCatalog();
+    }
+  }
+}
+async function removeEquippedCosmetic(){
+  const token=++wearableRequestToken;
+  const button=$('#catalogRemove');if(button)button.disabled=true;
+  try{
+    await enqueueWearableWrite(async()=>{
+      const result=await api.set_model_cosmetic(0);
+      if(result&&result.ok===false)throw new Error(result.error||'Не удалось снять предмет');
+      // The Python bridge clears all three legacy slots and the Minecraft config file.
+      S.model_cosmetic=0;S.pet=0;S.cosmetic=0;
+    });
+    if(token===wearableRequestToken){
+      modelCatalogSelected=0;S.model_cosmetic=0;S.pet=0;S.cosmetic=0;
+      if(window.BorshViewer){BorshViewer.clearModelCosmetic();BorshViewer.setPet(0);BorshViewer.setWings(-1);}
+      renderCatalog();renderPets();renderCosmetics();syncWings();
+      toast('Косметика снята','С персонажа убран выбранный предмет.');
+    }
+  }catch(error){
+    if(token===wearableRequestToken)toast('Не удалось снять косметику',String(error?.message||error),true);
+  }finally{if(button)button.disabled=false;}
+}
 function renderCatalog(){
-  const grid=$("#catalogGrid");if(!grid)return;
+  const grid=$('#catalogGrid');if(!grid)return;
   loadPulseModelCatalog().then(()=>{
-    const q=( $("#cosmeticSearch")?.value||"").trim().toLocaleLowerCase("ru");
-    let items=pulseModelItems.filter(x=>(catalogFilter==="all"||x.type===catalogFilter)&&(!q||(x.name+" "+(x.author||"")).toLocaleLowerCase("ru").includes(q)));
-    if($("#cosmeticSort")?.value==="az")items.sort((a,b)=>a.name.localeCompare(b.name,"ru"));
+    const q=($('#cosmeticSearch')?.value||'').trim().toLocaleLowerCase('ru');
+    let items=pulseModelItems.filter(x=>(catalogFilter==='all'||x.type===catalogFilter)&&(!q||(x.name+' '+(x.author||'')).toLocaleLowerCase('ru').includes(q)));
+    if($('#cosmeticSort')?.value==='az')items.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
     const activeId=Number(S?.model_cosmetic||0);
-    $("#catalogCount").textContent=`${items.length} / ${pulseModelItems.length} моделей`;
-    grid.innerHTML=items.map(x=>`<button class="cosmetic-card model-card${x.id===activeId?" equipped":""}${x.id===modelCatalogSelected?" focused":""}" data-model-id="${x.id}"><span class="model-card-art">${MODEL_ICON[x.type]||"◆"}</span><span class="cosmetic-card-meta"><span class="model-card-type">${escapeHtml(MODEL_CATEGORY[x.type]||x.type)}</span><span class="cosmetic-unlocked">3D MODEL</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.author||"Автор не указан")}</small><span class="cosmetic-card-foot">${x.id===activeId?"✓ Надето":"Примерить"}<i>›</i></span></button>`).join("")||`<div class="empty-state">Ничего не найдено. Попробуй другой запрос.</div>`;
-    $$(".model-card",grid).forEach(b=>b.onclick=()=>{modelCatalogSelected=Number(b.dataset.modelId);updateCatalogPreview();renderCatalog();});
+    $('#catalogCount').textContent=`${items.length} / ${pulseModelItems.length} моделей`;
+    grid.innerHTML=items.map(x=>`<button class="cosmetic-card model-card${x.id===activeId?' equipped':''}${x.id===modelCatalogSelected?' focused':''}" data-model-id="${x.id}"><span class="model-card-art">${MODEL_ICON[x.type]||'◆'}</span><span class="cosmetic-card-meta"><span class="model-card-type">${escapeHtml(MODEL_CATEGORY[x.type]||x.type)}</span><span class="cosmetic-unlocked">3D MODEL</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.author||'Автор не указан')}</small><span class="cosmetic-card-foot">${x.id===activeId?'✓ Надето':'Надеть'}<i>›</i></span></button>`).join('')||`<div class="empty-state">Ничего не найдено. Попробуй другой запрос.</div>`;
+    $$('.model-card',grid).forEach(b=>b.onclick=()=>{
+      const item=pulseModelItems.find(x=>Number(x.id)===Number(b.dataset.modelId));
+      if(!item)return;
+      modelCatalogSelected=Number(item.id);
+      updateCatalogPreview();renderCatalog();
+      equipModelCosmetic(item);
+    });
     updateCatalogPreview();
-  });
+  }).catch(error=>console.error('Borsh cosmetic catalogue render failed',error));
 }
 function updateCatalogPreview(){
-  const item=pulseModelItems.find(x=>x.id===modelCatalogSelected);
+  const item=pulseModelItems.find(x=>Number(x.id)===Number(modelCatalogSelected));
   const activeId=Number(S?.model_cosmetic||0);
+  const removeButton=$('#catalogRemove');
+  if(removeButton)removeButton.hidden=!(activeId||modelCatalogSelected);
   if(!item){
-    $("#catalogSelectedName").textContent="Ничего не примеряется";
-    $("#catalogSelectedDesc").textContent="Выбери один предмет. Новый предмет заменит предыдущий.";
-    $("#catalogSelectedState").textContent=activeId?"Надет один предмет":"Все предметы сняты";
-    $("#catalogApply").disabled=true;
-    const removeButton=$("#catalogRemove");if(removeButton)removeButton.hidden=!activeId;
+    $('#catalogSelectedName').textContent='Ничего не выбрано';
+    $('#catalogSelectedDesc').textContent='Выбери один предмет. При выборе он сразу заменит предыдущий.';
+    const active=pulseModelItems.find(x=>Number(x.id)===activeId);
+    $('#catalogSelectedState').textContent=active?`Надето: ${active.name}`:'Все предметы сняты';
     if(!activeId&&window.BorshViewer?.clearModelCosmetic)BorshViewer.clearModelCosmetic();
     return;
   }
-  $("#catalogSelectedName").textContent=item.name;
-  $("#catalogSelectedDesc").textContent=modelCosmeticDescription(item);
-  $("#catalogSelectedState").textContent=item.id===activeId?"Уже выбрана в лаунчере":"3D-модель загружена для примерки";
-  $("#catalogApply").textContent=item.id===activeId?"Уже выбрано":"Надеть в игре";
-  $("#catalogApply").disabled=item.id===activeId;
+  $('#catalogSelectedName').textContent=item.name;
+  $('#catalogSelectedDesc').textContent=modelCosmeticDescription(item);
+  $('#catalogSelectedState').textContent=item.id===activeId?'Надето в лаунчере и игре':'Предмет выбран — автоматически надеваем…';
   if(window.BorshViewer?.setModelCosmetic){BorshViewer.setPet(0);BorshViewer.setWings(-1);BorshViewer.setModelCosmetic(item);}
-  const removeButton=$("#catalogRemove");
-  if(removeButton)removeButton.hidden=!(activeId||modelCatalogSelected);
-  $("#catalogApply").onclick=async()=>{
-    const result=await api.set_model_cosmetic(item.id);
-    if(result&&result.ok===false)return toast("Не удалось применить косметику",result.error||"",true);
-    S.model_cosmetic=item.id;S.pet=0;S.cosmetic=0;
-    if(api.set_pet)await api.set_pet(0);if(api.set_cosmetic)await api.set_cosmetic(0);
-    BorshViewer.setPet(0);BorshViewer.setWings(-1);
-    renderCatalog();toast("Косметика надета",`${item.name}. Предыдущий предмет снят.`);
-  };
-  if(removeButton)removeButton.onclick=async()=>{
-    if(activeId){
-      const result=await api.set_model_cosmetic(0);
-      if(result&&result.ok===false)return toast("Не удалось снять косметику",result.error||"",true);
-      S.model_cosmetic=0;
-    }
-    modelCatalogSelected=0;BorshViewer.clearModelCosmetic();renderCatalog();
-    toast("Косметика снята","На персонаже больше нет надетых 3D-предметов.");
-  };
 }
+// The only explicit equipment action left is removing the currently equipped item.
+const catalogRemoveButton=$('#catalogRemove');
+if(catalogRemoveButton)catalogRemoveButton.addEventListener('click',removeEquippedCosmetic);
 
 async function renderProfile() {
   const borshAuth=api.account_status?await api.account_status():{authenticated:false,username:""};

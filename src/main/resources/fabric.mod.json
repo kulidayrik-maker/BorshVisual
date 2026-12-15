@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "borshvisual",
-  "version": "1.8.17-v25.4.0",
+  "version": "1.8.18-v25.4.1",
   "name": "Borsh Visual",
   "environment": "client",
   "entrypoints": {

@@ -9,7 +9,7 @@ const ANIMS = {
 };
 let wingRig=null, wingIdx=-1, viewer=null, petGroup=null, petDef=null, petBorn=0, anchor={x:14,y:22,z:0};
 const geoms=new Map(), mats=new Map(), VOX=1.1;
-let activeModel=null, activeModelRig=null, activeModelBorn=0;
+let activeModel=null, activeModelRig=null, activeModelBorn=0, lastModelFrame=0;
 function mat(color){if(!mats.has(color))mats.set(color,new THREE.MeshLambertMaterial({color,emissive:new THREE.Color(color).multiplyScalar(.45)}));return mats.get(color);}
 function buildPet(def){const g=new THREE.Group(),rows=def.grid,h=rows.length,w=Math.max(...rows.map(r=>r.length));if(!geoms.has("box"))geoms.set("box",new THREE.BoxGeometry(VOX*.98,VOX*.98,VOX*1.3));for(let y=0;y<h;y++)for(let x=0;x<rows[y].length;x++){const ch=rows[y][x];if(ch==="."||ch===" "||!def.pal[ch])continue;const m=new THREE.Mesh(geoms.get("box"),mat(def.pal[ch]));m.position.set((x-(w-1)/2)*VOX,((h-1)/2-y)*VOX,0);g.add(m);}return g;}
 function computeAnchor(){
@@ -171,13 +171,14 @@ function setModelCosmetic(item){
     // The launcher preview is already in Three.js world coordinates. Pulse's
     // renderer applies a Z180 inside Minecraft's flipped model matrix; those two
     // flips cancel. Applying Z180 again here mirrored the item vertically.
-    // Pulse root rotation order is Y -> X -> Z.
-    root.rotation.order="YXZ";
+    // Match Pulse's original render stack: apply roll(Z), yaw(Y), then pitch(X).
+    // ZYX is important for imported pets, hats and backpacks with compound rotations.
+    root.rotation.order="ZYX";
     root.rotation.set(
       THREE.MathUtils.degToRad(Number(mj.pitch||0)),
       THREE.MathUtils.degToRad(Number(mj.yaw||0)),
       THREE.MathUtils.degToRad(Number(mj.roll||0)),
-      "YXZ"
+      "ZYX"
     );
     const previewScale=Number(mj.previewScale)||0,modelScale=Number(mj.scale)||1;
     // Pulse sets previewScale=1 as the neutral default for many imported models.
@@ -215,11 +216,15 @@ function setModelCosmetic(item){
   }
 }
 function tick(now){
-  requestAnimationFrame(tick);lookTick();animateWings(wingRig,now);
-  if(petGroup){const t=now/1000,age=Math.min(1,(now-petBorn)/450),pop=age<1?1+2.2*Math.pow(age-1,3)+1.2*Math.pow(age-1,2):1;petGroup.position.set(anchor.x+Math.sin(t*.9)*.65,anchor.y+Math.sin(t*1.7)*.45,anchor.z+Math.cos(t*.9)*.65);petGroup.rotation.y=Math.sin(t*.8)*.22;petGroup.scale.setScalar(Math.max(.001,pop));}
-  if(activeModelRig?.pet&&activeModelRig.basePosition){const t=now/1000;activeModelRig.root.position.y=activeModelRig.basePosition.y+Math.sin(t*1.8)*.35;activeModelRig.root.rotation.y=activeModelRig.baseYaw+Math.sin(t*.7)*.12;}
+  requestAnimationFrame(tick);
+  const dt=lastModelFrame?Math.min(.05,Math.max(.001,(now-lastModelFrame)/1000)):1/60;
+  lastModelFrame=now;
+  const easing=1-Math.exp(-12*dt);
+  lookTick();animateWings(wingRig,now);
+  if(petGroup){const t=now/1000,age=Math.min(1,(now-petBorn)/520),pop=age<1?1+2.2*Math.pow(age-1,3)+1.2*Math.pow(age-1,2):1;petGroup.position.set(anchor.x+Math.sin(t*.8)*.55,anchor.y+Math.sin(t*1.35)*.34,anchor.z+Math.cos(t*.8)*.55);petGroup.rotation.y=Math.sin(t*.65)*.18;petGroup.scale.setScalar(Math.max(.001,pop));}
+  if(activeModelRig?.pet&&activeModelRig.basePosition){const t=now/1000;activeModelRig.root.position.y=activeModelRig.basePosition.y+Math.sin(t*1.25)*.22;activeModelRig.root.rotation.y=activeModelRig.baseYaw+Math.sin(t*.55)*.08;}
   if(activeModelRig?.textureAnimation&&activeModelRig.texture){const a=activeModelRig.textureAnimation,count=Math.max(1,Number(a.frameCount)||1),duration=Math.max(1,Number(a.frameTime)||5),frame=Math.floor(now/50/duration)%count;activeModelRig.texture.offset.y=1-(frame+1)/count;}
-  if(activeModelRig?.type==="wings"&&activeModelRig.root?.userData?.wingNodes?.length){const t=now/1000;activeModelRig.root.userData.wingNodes.forEach((g,i)=>{const base=Number(g.userData.bvBaseRotationZ)||0;const target=base+Math.sin(t*3+i*Math.PI)*.06;g.rotation.z+=(target-g.rotation.z)*.025;});}
+  if(activeModelRig?.type==="wings"&&activeModelRig.root?.userData?.wingNodes?.length){const t=now/1000;activeModelRig.root.userData.wingNodes.forEach((g,i)=>{const base=Number(g.userData.bvBaseRotationZ)||0;const target=base+Math.sin(t*2.35+i*Math.PI)*.045;g.rotation.z+=(target-g.rotation.z)*easing;});}
 }
 requestAnimationFrame(tick);
 
