@@ -273,10 +273,15 @@ let wingStyle = 0;
 function syncWings() {
   if (!window.BorshViewer || !BorshViewer.setWings) return;
   const inCatalog = $("#app").dataset.view === "cosmetics";
-  // The 3D catalogue has its own single-item equipment slot. Do not layer
-  // the legacy particle wings or pixel pet over imported Pulse models.
-  BorshViewer.setWings((!inCatalog && !Number(S?.model_cosmetic||0) && S.cosmetic === 2) ? wingStyle : -1);
-  if(inCatalog || Number(S?.model_cosmetic||0)) BorshViewer.setPet(0);
+  const importedSelected = Number(S?.model_cosmetic||0)>0;
+  const importedPreview = Number(modelCatalogSelected||0)>0 || !!BorshViewer.hasModelCosmetic?.();
+  const anyImported = importedSelected || importedPreview;
+  // A single wearable slot is shared by imported models, legacy pets and procedural wings.
+  const legacyPet = Number(S?.pet||0)>0;
+  const legacyCosmetic = Number(S?.cosmetic||0)>0;
+  const showLegacyWings = !inCatalog && !anyImported && !legacyPet && S.cosmetic === 2;
+  BorshViewer.setWings(showLegacyWings ? wingStyle : -1);
+  if(inCatalog || anyImported || legacyCosmetic) BorshViewer.setPet(0);
   const pill = $("#tryonPill");
   if (pill) { const it = COSMETICS.find(x => x.id === catalogSelected); const show = inCatalog && it && it.id !== 0 && it.id !== S.cosmetic; pill.hidden = !show; if (show) pill.textContent = "Примерка: " + it.name; }
   const ws = $("#wingStyles");
@@ -628,7 +633,12 @@ async function start(a) {
   S.mod_found = S.mod_found !== false;
 
   BorshViewer.init($("#skinCanvas"), $("#stage").clientWidth || 600, $("#stage").clientHeight || 400);
+  // Defensive client-side migration: display exactly one saved wearable even if
+  // a pre-single-slot account/config had several values set at the same time.
+  if (Number(S.model_cosmetic||0)>0) { S.pet=0; S.cosmetic=0; await api.set_pet(0); await api.set_cosmetic(0); }
+  else if (Number(S.cosmetic||0)>0 && Number(S.pet||0)>0) { S.pet=0; await api.set_pet(0); }
   await applySkin(S.skin, S.model);
+  BorshViewer.setWings(-1);
   BorshViewer.setPet(S.pet);
   new ResizeObserver(fitCanvas).observe($("#stage")); fitCanvas();
 

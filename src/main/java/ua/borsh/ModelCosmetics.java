@@ -142,6 +142,9 @@ public final class ModelCosmetics {
             AnimationTrack animation = chooseAnimation(player);
             float animationTime = (player.age + mc.getRenderTickCounter().getTickDelta(true)) / 20.0f;
             float x = getFloat(modelJson, "x", 0);
+            // Pulse pet models use a wide side offset for its own large preview canvas.
+            // Borsh keeps the companion nearer to the player's shoulder in the smaller view.
+            if ("pet".equals(getString(selected, "type", ""))) x *= 0.68f;
             float y = getFloat(modelJson, "y", 0);
             float z = getFloat(modelJson, "z", 0);
             float scale = clamp(getFloat(modelJson, "scale", 1), 0.1f, 3.0f);
@@ -240,13 +243,22 @@ public final class ModelCosmetics {
         float y1 = (origin[1] + size[1]) / 16.0f + inflate;
         float z0 = origin[2] / 16.0f - inflate;
         float z1 = (origin[2] + size[2]) / 16.0f + inflate;
+        // Match Pulse GeoModelParser: flat cubes still need a tiny measurable depth.
+        float[] thickX = thicken(x0, x1), thickY = thicken(y0, y1), thickZ = thicken(z0, z1);
+        x0 = thickX[0]; x1 = thickX[1]; y0 = thickY[0]; y1 = thickY[1]; z0 = thickZ[0]; z1 = thickZ[1];
         float[][] v = {
             {x0,y0,z0},{x0,y0,z1},{x0,y1,z0},{x0,y1,z1},
             {x1,y1,z0},{x1,y1,z1},{x1,y0,z0},{x1,y0,z1}
         };
         // The catalogue geometry is not mirrored by default. Keep the Bedrock face winding
         // used by Pulse's GeoModelParser (west/east are opposite the mirrored variant).
-        int[][] faceVertices = {{3,2,0,1},{4,5,7,6},{2,4,6,0},{5,3,1,7},{3,5,4,2},{0,6,7,1}};
+        boolean mirror = getBoolean(cube, "mirror", false);
+        boolean legacyUv = cube.has("uv") && cube.get("uv").isJsonArray();
+        int[][] faceVertices = mirror
+            ? (legacyUv
+                ? new int[][]{{4,5,7,6},{3,2,0,1},{2,4,6,0},{5,3,1,7},{3,5,4,2},{0,6,7,1}}
+                : new int[][]{{4,5,7,6},{3,2,0,1},{2,4,6,0},{5,3,1,7},{0,6,7,1},{3,5,4,2}})
+            : new int[][]{{3,2,0,1},{4,5,7,6},{2,4,6,0},{5,3,1,7},{3,5,4,2},{0,6,7,1}};
         String[] faceNames = {"west","east","north","south","up","down"};
         matrices.push();
         matrices.translate(-pivot[0] / 16.0, pivot[1] / 16.0, pivot[2] / 16.0);
@@ -257,10 +269,11 @@ public final class ModelCosmetics {
         matrices.translate(pivot[0] / 16.0, -pivot[1] / 16.0, -pivot[2] / 16.0);
         MatrixStack.Entry entry = matrices.peek();
         for (int face = 0; face < faceNames.length; face++) {
-            float[][] uvs = faceUvs(cube, faceNames[face], size, tw, th);
+            float[][] uvs = faceUvs(cube, faceNames[face], size, tw, th, mirror);
             if (uvs == null) continue;
             int[] ids = faceVertices[face];
             float[] normal = faceNormal(face);
+            if (mirror && face < 2) normal[0] = -normal[0];
             vertex(out, entry, v[ids[0]], uvs[0], normal);
             vertex(out, entry, v[ids[1]], uvs[1], normal);
             vertex(out, entry, v[ids[2]], uvs[2], normal);
@@ -271,13 +284,21 @@ public final class ModelCosmetics {
         matrices.pop();
     }
 
+    private static float[] thicken(float min, float max) {
+        if (max - min < 0.0005f) {
+            float mid = (min + max) * 0.5f;
+            return new float[]{mid - 0.001f, mid + 0.001f};
+        }
+        return new float[]{min, max};
+    }
+
     private static void vertex(VertexConsumer out, MatrixStack.Entry entry, float[] p, float[] uv, float[] normal) {
         out.vertex(entry, p[0], p[1], p[2]).color(255, 255, 255, 255)
             .texture(uv[0], uv[1]).overlay(OverlayTexture.DEFAULT_UV)
             .light(LightmapTextureManager.MAX_LIGHT_COORDINATE).normal(entry, normal[0], normal[1], normal[2]);
     }
 
-    private static float[][] faceUvs(JsonObject cube, String face, float[] size, float tw, float th) {
+    private static float[][] faceUvs(JsonObject cube, String face, float[] size, float tw, float th, boolean mirror) {
         if (!cube.has("uv")) return null;
         JsonElement uvElement = cube.get("uv");
         float u, v, w, h;
@@ -286,30 +307,31 @@ public final class ModelCosmetics {
             JsonObject faces = uvElement.getAsJsonObject();
             if (!faces.has(face) || !faces.get(face).isJsonObject()) return null;
             JsonObject data = faces.getAsJsonObject(face);
+            if (!data.has("uv") || !data.has("uv_size")) return null;
             float[] uv = array2(data, "uv", new float[]{0,0});
-            float[] uvSize = array2(data, "uv_size", new float[]{1,1});
+            float[] uvSize = array2(data, "uv_size", new float[]{0,0});
             u=uv[0];v=uv[1];w=uvSize[0];h=uvSize[1];rotation=getInt(data,"uv_rotation",0);
         } else if (uvElement.isJsonArray()) {
             float[] uv = array2(cube,"uv",new float[]{0,0});
-            float d=size[2],sx=size[0],sy=size[1];
+            float dx=(float)Math.floor(size[0]),dy=(float)Math.floor(size[1]),dz=(float)Math.floor(size[2]);
             switch(face){
-                case "west" -> {u=uv[0]+d+sx;v=uv[1]+d;w=d;h=sy;}
-                case "east" -> {u=uv[0];v=uv[1]+d;w=d;h=sy;}
-                case "north" -> {u=uv[0]+d;v=uv[1]+d;w=sx;h=sy;}
-                case "south" -> {u=uv[0]+d+sx+d;v=uv[1]+d;w=sx;h=sy;}
-                case "up" -> {u=uv[0]+d;v=uv[1];w=sx;h=d;}
-                default -> {u=uv[0]+d+sx;v=uv[1]+d;w=sx;h=-d;}
+                case "west" -> {u=uv[0]+dz+dx;v=uv[1]+dz;w=dz;h=dy;}
+                case "east" -> {u=uv[0];v=uv[1]+dz;w=dz;h=dy;}
+                case "north" -> {u=uv[0]+dz;v=uv[1]+dz;w=dx;h=dy;}
+                case "south" -> {u=uv[0]+dz+dx+dz;v=uv[1]+dz;w=dx;h=dy;}
+                case "up" -> {u=uv[0]+dz;v=uv[1];w=dx;h=dz;}
+                default -> {u=uv[0]+dz+dx;v=uv[1]+dz;w=dx;h=-dz;}
             }
         } else return null;
-        float[][] result = new float[4][2];
-        if (Math.abs(w) < 0.001f || Math.abs(h) < 0.001f) return null;
-        int turns = Math.floorMod(rotation,360)/90;
-        float[][] px={{u,v},{u+w,v},{u+w,v+h},{u,v+h}};
-        for(int i=0;i<4;i++){
-            int at=Math.floorMod(i+turns,4);
-            result[i][0]=px[at][0]/tw;
-            result[i][1]=px[at][1]/th;
-        }
+        if (Math.abs(w)<0.001f || Math.abs(h)<0.001f) return null;
+        float u0=u/tw,u1=(u+w)/tw;
+        // Same U flip as Pulse GeoModelParser for non-mirrored cubes.
+        if (!mirror) { float swap=u0;u0=u1;u1=swap; }
+        float v0=v/th,v1=(v+h)/th;
+        float[][] corners={{u0,v0},{u1,v0},{u1,v1},{u0,v1}};
+        float[][] result=new float[4][2];
+        int turns=Math.floorMod(rotation,360)/90;
+        for(int i=0;i<4;i++) result[i]=corners[(i+turns)%4].clone();
         return result;
     }
 
@@ -454,12 +476,12 @@ public final class ModelCosmetics {
         // Tight player-relative envelopes. The imported catalogue contains a few
         // oversized source assets; keep wings behind the shoulders and all other
         // accessories inside the silhouette instead of letting them become antlers.
-        float maxWidth=16f, maxHeight=18f, maxDepth=12f;
+        float maxWidth=14f, maxHeight=16f, maxDepth=8f;
         switch (type) {
-            case "hat" -> { maxWidth=14f; maxHeight=11f; maxDepth=14f; }
-            case "bodywear" -> { maxWidth=16f; maxHeight=18f; maxDepth=12f; }
-            case "pet" -> { maxWidth=12f; maxHeight=16f; maxDepth=12f; }
-            case "wings" -> { maxWidth=28f; maxHeight=24f; maxDepth=12f; }
+            case "hat" -> { maxWidth=11f; maxHeight=11f; maxDepth=8f; }
+            case "bodywear" -> { maxWidth=12f; maxHeight=14f; maxDepth=8f; }
+            case "pet" -> { maxWidth=10f; maxHeight=12f; maxDepth=8f; }
+            case "wings" -> { maxWidth=18f; maxHeight=18f; maxDepth=8f; }
             default -> { }
         }
         float fit=Math.min(1f,Math.min(maxWidth/(width*authoredScale),Math.min(maxHeight/(height*authoredScale),maxDepth/(depth*authoredScale))));

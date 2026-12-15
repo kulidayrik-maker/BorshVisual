@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "3.1.3-v25.2.3"
-MOD_BUILD_VERSION = "1.8.10-v25.2.3"  # Fabric mod build shipped with this launcher
+APP_VERSION = "3.1.7-v25.3.3"
+MOD_BUILD_VERSION = "1.8.14-v25.3.3"  # Fabric mod build shipped with this launcher
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -717,7 +717,39 @@ class Api:
                 "mod_duplicate_files": extra_borsh_jars,
                 "mod_sha256": embedded_hash[:12] if embedded_hash else ""}
 
+    def _sync_wearable_files(self):
+        """Normalize the shared wearable slot and mirror it to the active Minecraft instance."""
+        try:
+            model_id = max(0, min(9999, int(self.cfg.get("model_cosmetic", 0) or 0)))
+            pet_id = max(0, min(7, int(self.cfg.get("pet", 0) or 0)))
+            cosmetic_id = max(0, min(5, int(self.cfg.get("cosmetic", 0) or 0)))
+            # Priority for old mixed configs: imported 3D model, then legacy effect, then pet.
+            if model_id > 0:
+                pet_id = cosmetic_id = 0
+            elif cosmetic_id > 0:
+                pet_id = 0
+            self.cfg["model_cosmetic"] = model_id
+            self.cfg["pet"] = pet_id
+            self.cfg["cosmetic"] = cosmetic_id
+            cfg_dir = self._inst() / "config"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            if model_id > 0:
+                result = self.set_model_cosmetic(model_id)
+                if not result.get("ok"):
+                    log("stored 3D wearable could not be restored; clearing", model_id, result.get("error", ""))
+                    self.cfg["model_cosmetic"] = 0
+                    (cfg_dir / "borshvisual-model-cosmetic.json").unlink(missing_ok=True)
+                    model_id = 0
+            else:
+                (cfg_dir / "borshvisual-model-cosmetic.json").unlink(missing_ok=True)
+            (cfg_dir / "borshpet.txt").write_text(str(pet_id), encoding="utf-8")
+            (cfg_dir / "borshcosmetic.txt").write_text(str(cosmetic_id), encoding="utf-8")
+            self.cfg.save()
+        except Exception as e:
+            log("wearable slot sync failed", type(e).__name__, str(e)[:180])
+
     def init(self):
+        self._sync_wearable_files()
         c, mc = self.cfg, self._mc()
         st = self.status()
         return {"version": APP_VERSION, "nick": self._current_name(), "pet": c["pet"], "cosmetic": c.get("cosmetic", 0), "model_cosmetic": c.get("model_cosmetic", 0), "kill_effect": c.get("kill_effect", ""), "ram": c["ram"], "playtime": c["playtime"],
