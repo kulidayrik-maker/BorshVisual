@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "3.1.12-v25.4.3"
-MOD_BUILD_VERSION = "1.8.19-v25.4.3"  # Fabric mod build shipped with this launcher
+APP_VERSION = "3.1.15-v25.4.7"
+MOD_BUILD_VERSION = "1.8.22-v25.4.7"  # Fabric mod build shipped with this launcher
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -754,9 +754,10 @@ class Api:
             self.cfg["cosmetic"] = cosmetic_id
             cfg_dir = self._inst() / "config"
             cfg_dir.mkdir(parents=True, exist_ok=True)
-            # Old builds defaulted procedural wings to ON, leaving a second wing set
-            # under the new 3D accessory. The catalogue is now the sole source of wearables.
-            self._disable_procedural_wings(cfg_dir)
+            # A selected pet/effect/3D model owns the wearable slot. With an empty
+            # slot, preserve the user's in-game procedural-wing preference.
+            if model_id > 0 or pet_id > 0 or cosmetic_id > 0:
+                self._disable_procedural_wings(cfg_dir)
             if model_id > 0:
                 result = self.set_model_cosmetic(model_id)
                 if not result.get("ok"):

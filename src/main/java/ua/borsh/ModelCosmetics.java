@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,21 +50,38 @@ public final class ModelCosmetics {
 
     private static final class Keyframe {
         final float time;
-        final float[] rotation;
-        Keyframe(float time, float[] rotation) { this.time = time; this.rotation = rotation; }
+        final float[] value;
+        final float[] preValue;
+        final String lerpMode;
+        final String easing;
+        Keyframe(float time, float[] value) { this(time, value, null, "linear", ""); }
+        Keyframe(float time, float[] value, float[] preValue, String lerpMode, String easing) {
+            this.time = time;
+            this.value = value;
+            this.preValue = preValue;
+            this.lerpMode = lerpMode == null ? "linear" : lerpMode.toLowerCase(Locale.ROOT);
+            this.easing = easing == null ? "" : easing;
+        }
     }
     private static final class AnimationTrack {
         final float length;
         final boolean loop;
-        final Map<String, List<Keyframe>> bones;
-        AnimationTrack(float length, boolean loop, Map<String, List<Keyframe>> bones) {
-            this.length = Math.max(.001f, length); this.loop = loop; this.bones = bones;
+        final Map<String, List<Keyframe>> rotations;
+        final Map<String, List<Keyframe>> positions;
+        final Map<String, List<Keyframe>> scales;
+        AnimationTrack(float length, boolean loop, Map<String, List<Keyframe>> rotations,
+                       Map<String, List<Keyframe>> positions, Map<String, List<Keyframe>> scales) {
+            this.length = Math.max(.001f, length);
+            this.loop = loop;
+            this.rotations = rotations;
+            this.positions = positions;
+            this.scales = scales;
         }
     }
     private ModelCosmetics() {}
 
-    /** True when a launcher-selected 3D item is present; used to prevent cosmetic stacking. */
-    public static boolean isEquipped() { return selected != null || Files.exists(FILE); }
+    /** True only after a 3D item has loaded successfully; broken/stale files do not occupy the wearable slot. */
+    public static boolean isEquipped() { return selected != null; }
 
     public static void tick(MinecraftClient mc) {
         if (mc == null) return;
@@ -171,18 +189,33 @@ public final class ModelCosmetics {
             float pitch = getFloat(modelJson, "pitch", 0);
             float roll = getFloat(modelJson, "roll", 0);
             float age = player.age + mc.getRenderTickCounter().getTickDelta(true);
+            int cosmeticId = getInt(selected, "id", -1);
+            boolean flugerWings = cosmeticId == 82 && "wings".equals(getString(selected, "type", ""));
+            boolean deathPet = cosmeticId == 192 && "pet".equals(getString(selected, "type", ""));
 
             matrices.push();
             matricesPushed = true;
             matrices.translate(player.getX(), player.getY(), player.getZ());
+            // Keep the in-game orientation as authored: the Death pet already faces
+            // correctly in Minecraft. Its 180-degree correction belongs only to the
+            // standalone launcher preview (launcher/web-src/viewer.src.js + viewer.js).
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - player.getBodyYaw()));
             // Pulse ModelPosition pos=1 attaches to PlayerEntityModel.body. In the
             // vanilla player renderer the model/body pivot is at entityY + 1.5 blocks.
             // This is a world-space renderer, so reproduce that pivot explicitly; the
             // former 0.75-block fallback placed wings, backpacks and pets near the legs.
             // Head-mounted items use the same model root, but also follow head yaw/pitch.
-            float mountY = (headMounted || position == 1) ? 1.5f : 0.75f;
+            // Fluger wings have geometry authored high above their own root pivot.
+            // Keep this one back-mounted model lower on the spine instead of using
+            // the generic body pivot that made the whole wing rig float over the head.
+            float mountY = headMounted ? 1.5f : (flugerWings ? 0.85f : (position == 1 ? 1.5f : 0.75f));
             matrices.translate(0, mountY, 0);
+            if (deathPet) {
+                // A gentle companion hover remains visible even if a future catalogue
+                // revision omits its Bedrock animation payload.
+                matrices.translate(0, (float)Math.sin(age * 0.14f) * 0.025f, 0);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float)Math.sin(age * 0.055f) * 2.5f));
+            }
             if (headMounted) {
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(player.getHeadYaw() - player.getBodyYaw()));
                 matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(player.getPitch()));
@@ -230,26 +263,36 @@ public final class ModelCosmetics {
                                    AnimationTrack animation, float animationTime, int depth) {
         if (depth > 20 || getBoolean(bone, "neverRender", false)) return;
         matrices.push();
-        float[] pivot = array3(bone, "pivot");
-        matrices.translate(-pivot[0] / 16.0, pivot[1] / 16.0, pivot[2] / 16.0);
-        float[] rotation = array3(bone, "rotation");
-        float[] animated = animationRotation(animation, getString(bone, "name", ""), animationTime);
-        // Pulse's Gecko helper applies rotations in Z → Y → X order.
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotation[2] + animated[2]));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-(rotation[1] + animated[1])));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-(rotation[0] + animated[0])));
-        matrices.translate(pivot[0] / 16.0, -pivot[1] / 16.0, -pivot[2] / 16.0);
-        if (bone.has("cubes") && bone.get("cubes").isJsonArray()) {
-            for (JsonElement cube : bone.getAsJsonArray("cubes")) {
-                if (cube.isJsonObject()) renderCube(out, matrices, cube.getAsJsonObject(), bone, tw, th, textureFrame, frameCount);
+        try {
+            String boneName = getString(bone, "name", "");
+            float[] animatedPosition = animationPosition(animation, boneName, animationTime);
+            // Bedrock animation offsets are authored in model pixels; the world
+            // renderer uses blocks, and the model's X axis is mirrored at import.
+            matrices.translate(-animatedPosition[0] / 16.0, animatedPosition[1] / 16.0, animatedPosition[2] / 16.0);
+            float[] pivot = array3(bone, "pivot");
+            matrices.translate(-pivot[0] / 16.0, pivot[1] / 16.0, pivot[2] / 16.0);
+            float[] animatedScale = animationScale(animation, boneName, animationTime);
+            matrices.scale(animatedScale[0], animatedScale[1], animatedScale[2]);
+            float[] rotation = array3(bone, "rotation");
+            float[] animated = animationRotation(animation, boneName, animationTime);
+            // Pulse's Gecko helper applies rotations in Z → Y → X order.
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotation[2] + animated[2]));
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-(rotation[1] + animated[1])));
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-(rotation[0] + animated[0])));
+            matrices.translate(pivot[0] / 16.0, -pivot[1] / 16.0, -pivot[2] / 16.0);
+            if (bone.has("cubes") && bone.get("cubes").isJsonArray()) {
+                for (JsonElement cube : bone.getAsJsonArray("cubes")) {
+                    if (cube.isJsonObject()) renderCube(out, matrices, cube.getAsJsonObject(), bone, tw, th, textureFrame, frameCount);
+                }
             }
+            String name = getString(bone, "name", "");
+            for (JsonObject child : byName.values()) {
+                if (child.has("parent") && name.equals(child.get("parent").getAsString()))
+                    renderBone(out, matrices, child, byName, tw, th, textureFrame, frameCount, animation, animationTime, depth + 1);
+            }
+        } finally {
+            matrices.pop();
         }
-        String name = getString(bone, "name", "");
-        for (JsonObject child : byName.values()) {
-            if (child.has("parent") && name.equals(child.get("parent").getAsString()))
-                renderBone(out, matrices, child, byName, tw, th, textureFrame, frameCount, animation, animationTime, depth + 1);
-        }
-        matrices.pop();
     }
 
     private static void renderCube(VertexConsumer out, MatrixStack matrices, JsonObject cube,
@@ -283,32 +326,35 @@ public final class ModelCosmetics {
             : new int[][]{{3,2,0,1},{4,5,7,6},{2,4,6,0},{5,3,1,7},{3,5,4,2},{0,6,7,1}};
         String[] faceNames = {"west","east","north","south","up","down"};
         matrices.push();
-        matrices.translate(-pivot[0] / 16.0, pivot[1] / 16.0, pivot[2] / 16.0);
-        // Match Pulse's cube rotation order: Z → Y → X.
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotation[2]));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-rotation[1]));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-rotation[0]));
-        matrices.translate(pivot[0] / 16.0, -pivot[1] / 16.0, -pivot[2] / 16.0);
-        MatrixStack.Entry entry = matrices.peek();
-        for (int face = 0; face < faceNames.length; face++) {
-            float[][] uvs = faceUvs(cube, faceNames[face], size, tw, th, mirror);
-            if (uvs == null) continue;
-            // Geometry UVs are authored in single-frame pixel coordinates. Map them
-            // into the active vertical atlas frame instead of squeezing full-sheet UVs.
-            if (frameCount > 1) {
-                for (int i = 0; i < 4; i++) uvs[i][1] = (textureFrame + uvs[i][1]) / frameCount;
+        try {
+            matrices.translate(-pivot[0] / 16.0, pivot[1] / 16.0, pivot[2] / 16.0);
+            // Match Pulse's cube rotation order: Z → Y → X.
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotation[2]));
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-rotation[1]));
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-rotation[0]));
+            matrices.translate(pivot[0] / 16.0, -pivot[1] / 16.0, -pivot[2] / 16.0);
+            MatrixStack.Entry entry = matrices.peek();
+            for (int face = 0; face < faceNames.length; face++) {
+                float[][] uvs = faceUvs(cube, faceNames[face], size, tw, th, mirror);
+                if (uvs == null) continue;
+                // Geometry UVs are authored in single-frame pixel coordinates. Map them
+                // into the active vertical atlas frame instead of squeezing full-sheet UVs.
+                if (frameCount > 1) {
+                    for (int i = 0; i < 4; i++) uvs[i][1] = (textureFrame + uvs[i][1]) / frameCount;
+                }
+                int[] ids = faceVertices[face];
+                float[] normal = faceNormal(face);
+                if (mirror && face < 2) normal[0] = -normal[0];
+                vertex(out, entry, v[ids[0]], uvs[0], normal);
+                vertex(out, entry, v[ids[1]], uvs[1], normal);
+                vertex(out, entry, v[ids[2]], uvs[2], normal);
+                vertex(out, entry, v[ids[0]], uvs[0], normal);
+                vertex(out, entry, v[ids[2]], uvs[2], normal);
+                vertex(out, entry, v[ids[3]], uvs[3], normal);
             }
-            int[] ids = faceVertices[face];
-            float[] normal = faceNormal(face);
-            if (mirror && face < 2) normal[0] = -normal[0];
-            vertex(out, entry, v[ids[0]], uvs[0], normal);
-            vertex(out, entry, v[ids[1]], uvs[1], normal);
-            vertex(out, entry, v[ids[2]], uvs[2], normal);
-            vertex(out, entry, v[ids[0]], uvs[0], normal);
-            vertex(out, entry, v[ids[2]], uvs[2], normal);
-            vertex(out, entry, v[ids[3]], uvs[3], normal);
+        } finally {
+            matrices.pop();
         }
-        matrices.pop();
     }
 
     private static float[] thicken(float min, float max) {
@@ -366,106 +412,268 @@ public final class ModelCosmetics {
         if (modelJson == null || !modelJson.has("animation") || !modelJson.get("animation").isJsonObject()) return Map.of();
         JsonObject animationRoot = modelJson.getAsJsonObject("animation");
         if (!animationRoot.has("animations") || !animationRoot.get("animations").isJsonObject()) return Map.of();
-        Map<String, AnimationTrack> result = new HashMap<>();
+        Map<String, AnimationTrack> result = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : animationRoot.getAsJsonObject("animations").entrySet()) {
             if (!entry.getValue().isJsonObject()) continue;
             JsonObject animation = entry.getValue().getAsJsonObject();
-            Map<String, List<Keyframe>> tracks = new HashMap<>();
+            Map<String, List<Keyframe>> rotations = new HashMap<>();
+            Map<String, List<Keyframe>> positions = new HashMap<>();
+            Map<String, List<Keyframe>> scales = new HashMap<>();
             if (animation.has("bones") && animation.get("bones").isJsonObject()) {
                 for (Map.Entry<String, JsonElement> boneEntry : animation.getAsJsonObject("bones").entrySet()) {
                     if (!boneEntry.getValue().isJsonObject()) continue;
                     JsonObject boneAnimation = boneEntry.getValue().getAsJsonObject();
-                    if (!boneAnimation.has("rotation") || !boneAnimation.get("rotation").isJsonObject()) continue;
-                    List<Keyframe> frames = new ArrayList<>();
-                    for (Map.Entry<String, JsonElement> frameEntry : boneAnimation.getAsJsonObject("rotation").entrySet()) {
-                        try {
-                            float time = Float.parseFloat(frameEntry.getKey());
-                            float[] value = rotationValue(frameEntry.getValue());
-                            if (value != null) frames.add(new Keyframe(time, value));
-                        } catch (NumberFormatException ignored) {}
-                    }
-                    if (!frames.isEmpty()) {
-                        frames.sort(Comparator.comparingDouble(frame -> frame.time));
-                        tracks.put(boneEntry.getKey().toLowerCase(Locale.ROOT), frames);
-                    }
+                    String boneName = animationBoneAlias(getInt(selected, "id", -1), boneEntry.getKey());
+                    if (boneName == null) continue;
+                    readAnimationChannel(boneAnimation, "rotation", boneName, rotations);
+                    readAnimationChannel(boneAnimation, "position", boneName, positions);
+                    readAnimationChannel(boneAnimation, "scale", boneName, scales);
                 }
             }
-            float length = getFloat(animation, "animation_length", 1.0f);
+            float latestKeyframe = Math.max(latestKeyframeTime(rotations),
+                Math.max(latestKeyframeTime(positions), latestKeyframeTime(scales)));
+            float length = Math.max(getFloat(animation, "animation_length", 0.0f), latestKeyframe);
+            if (!(length > 0.0f) || !Float.isFinite(length)) length = 1.0f;
             boolean loop = getBoolean(animation, "loop", true);
-            if (!tracks.isEmpty()) result.put(entry.getKey().toLowerCase(Locale.ROOT), new AnimationTrack(length, loop, tracks));
+            if (!rotations.isEmpty() || !positions.isEmpty() || !scales.isEmpty()) {
+                AnimationTrack track = new AnimationTrack(length, loop, rotations, positions, scales);
+                String fullName = entry.getKey().toLowerCase(Locale.ROOT);
+                result.put(fullName, track);
+                // Pulse/Bedrock exports often namespace clips as
+                // "animation.<model>.<state>". The game state selector asks for
+                // "idle", "moving", "elytra", etc.; expose both keys so every
+                // imported model can select its intended clip instead of silently
+                // falling back to whichever animation happened to be inserted first.
+                String alias = animationAlias(fullName);
+                if (!alias.equals(fullName)) result.putIfAbsent(alias, track);
+            }
         }
         return result;
     }
 
-    private static float[] rotationValue(JsonElement element) {
+
+    private static float latestKeyframeTime(Map<String, List<Keyframe>> channels) {
+        float latest = 0.0f;
+        for (List<Keyframe> frames : channels.values()) {
+            for (Keyframe frame : frames) latest = Math.max(latest, frame.time);
+        }
+        return latest;
+    }
+
+    private static String animationAlias(String fullName) {
+        if (fullName.startsWith("animation.")) {
+            int lastDot = fullName.lastIndexOf('.');
+            if (lastDot > "animation.".length() && lastDot < fullName.length() - 1)
+                return fullName.substring(lastDot + 1);
+        }
+        return fullName;
+    }
+
+    /** The Angel pet's animation export uses two legacy bone names from its previous rig. */
+    private static String animationBoneAlias(int cosmeticId, String sourceName) {
+        String name = sourceName == null ? "" : sourceName.toLowerCase(Locale.ROOT);
+        if (cosmeticId == 45) {
+            return switch (name) {
+                case "wing_structure2" -> "upper_wing";
+                case "wing_structure4" -> "upper_wing2";
+                // Angel has no pitchfork bone; its old animation's fork track is stale.
+                case "pitchfork" -> null;
+                default -> name;
+            };
+        }
+        return name;
+    }
+
+    private static void readAnimationChannel(JsonObject boneAnimation, String channel, String boneName,
+                                             Map<String, List<Keyframe>> target) {
+        if (!boneAnimation.has(channel)) return;
+        JsonElement channelElement = boneAnimation.get(channel);
+        List<Keyframe> frames = new ArrayList<>();
+        if (channelElement.isJsonArray() || (channelElement.isJsonPrimitive() && channelElement.getAsJsonPrimitive().isNumber())) {
+            float[] value = rotationValue(channelElement, channel);
+            if (value != null) frames.add(new Keyframe(0.0f, value));
+        } else if (channelElement.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> frameEntry : channelElement.getAsJsonObject().entrySet()) {
+                try {
+                    float time = Float.parseFloat(frameEntry.getKey());
+                    JsonElement raw = frameEntry.getValue();
+                    float[] value = rotationValue(raw, channel);
+                    float[] preValue = null;
+                    String lerpMode = "linear";
+                    String easing = "";
+                    if (raw != null && raw.isJsonObject()) {
+                        JsonObject key = raw.getAsJsonObject();
+                        if (key.has("pre")) preValue = rotationValue(key.get("pre"), channel);
+                        if (key.has("lerp_mode") && key.get("lerp_mode").isJsonPrimitive())
+                            lerpMode = key.get("lerp_mode").getAsString();
+                        if (key.has("easing") && key.get("easing").isJsonPrimitive())
+                            easing = key.get("easing").getAsString();
+                    }
+                    if (value != null && Float.isFinite(time) && time >= 0.0f)
+                        frames.add(new Keyframe(time, value, preValue, lerpMode, easing));
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        if (!frames.isEmpty()) {
+            frames.sort(Comparator.comparingDouble(frame -> frame.time));
+            target.put(boneName, frames);
+        }
+    }
+
+    private static float[] rotationValue(JsonElement element, String channel) {
         if (element == null || element.isJsonNull()) return null;
+        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber()) {
+            float value = element.getAsFloat();
+            return Float.isFinite(value) ? new float[]{value, value, value} : null;
+        }
         if (element.isJsonArray()) {
             JsonArray a = element.getAsJsonArray();
+            if (a.size() == 1) {
+                float value = a.get(0).getAsFloat();
+                return Float.isFinite(value) ? new float[]{value, value, value} : null;
+            }
             if (a.size() < 3) return null;
-            return new float[]{a.get(0).getAsFloat(), a.get(1).getAsFloat(), a.get(2).getAsFloat()};
+            float[] value = new float[]{a.get(0).getAsFloat(), a.get(1).getAsFloat(), a.get(2).getAsFloat()};
+            return Float.isFinite(value[0]) && Float.isFinite(value[1]) && Float.isFinite(value[2]) ? value : null;
         }
         if (element.isJsonObject()) {
             JsonObject o = element.getAsJsonObject();
-            if (o.has("post")) return rotationValue(o.get("post"));
-            if (o.has("vector")) return rotationValue(o.get("vector"));
-            if (o.has("pre")) return rotationValue(o.get("pre"));
+            if (o.has("post")) return rotationValue(o.get("post"), channel);
+            if (o.has("vector")) return rotationValue(o.get("vector"), channel);
+            if (o.has("pre")) return rotationValue(o.get("pre"), channel);
         }
         return null;
     }
 
     private static AnimationTrack chooseAnimation(net.minecraft.client.network.ClientPlayerEntity player) {
         if (animations.isEmpty()) return null;
+        var velocity = player.getVelocity();
+        boolean moving = velocity.x * velocity.x + velocity.z * velocity.z > 0.003;
         String[] preferred;
-        if (player.isGliding()) preferred = new String[]{"elytra", "flying", "fly"};
-        else if (player.isSwimming()) preferred = new String[]{"swimming", "swimmings", "idle.water"};
-        else if (player.isSneaking()) preferred = new String[]{"sneak", "idle.sneak"};
-        else {
-            var velocity = player.getVelocity();
-            if (velocity.x * velocity.x + velocity.z * velocity.z > 0.003) preferred = new String[]{"moving", "walking", "walk", "run"};
-            else preferred = new String[]{"idle", "main", "anim"};
+        if (player.isSubmergedInWater()) {
+            preferred = moving
+                ? new String[]{"moving.water", "walking.water", "walk.water", "run.water", "swimming.water", "swimmings.water", "water_deep", "water_surface", "swimming", "swimmings", "water"}
+                : new String[]{"idle.water", "main.water", "gui.water", "swimming.water", "swimmings.water", "water_deep", "water_surface", "swimming", "swimmings", "water"};
+        } else if (player.isTouchingWater()) {
+            preferred = moving
+                ? new String[]{"moving.water", "walking.water", "walk.water", "run.water", "swimming.water", "swimmings.water", "water_surface", "swimming", "swimmings", "water"}
+                : new String[]{"idle.water", "main.water", "gui.water", "swimming.water", "swimmings.water", "water_surface", "swimming", "swimmings", "water"};
+        } else if (player.isGliding()) {
+            preferred = new String[]{"elytra", "elytra.sneak", "flying", "fly"};
+        } else if (player.isSwimming()) {
+            preferred = new String[]{"swimming", "swimmings", "idle.water", "water"};
+        } else if (player.isSneaking()) {
+            preferred = moving
+                ? new String[]{"moving.sneak", "walking.sneak", "walk.sneak", "run.sneak", "sneak", "idle.sneak", "main.sneak"}
+                : new String[]{"idle.sneak", "main.sneak", "gui.sneak", "sneak", "idle"};
+        } else if (moving) {
+            preferred = new String[]{"moving", "walking", "walk", "run"};
+        } else {
+            preferred = new String[]{"idle", "main", "gui", "anim", "animation", "afk", "4leaf_hat"};
         }
         for (String candidate : preferred) {
             AnimationTrack track = animations.get(candidate.toLowerCase(Locale.ROOT));
             if (track != null) return track;
         }
+        // Preserve the model file's declared order for unusual, model-specific clip names.
         return animations.values().iterator().next();
     }
 
     private static float[] animationRotation(AnimationTrack animation, String boneName, float time) {
-        if (animation == null || boneName == null) return new float[]{0,0,0};
-        List<Keyframe> frames = animation.bones.get(boneName.toLowerCase(Locale.ROOT));
-        if (frames == null || frames.isEmpty()) return new float[]{0,0,0};
-        if (frames.size() == 1) return frames.get(0).rotation;
+        float[] sampled = animationValue(animation, animation == null ? null : animation.rotations,
+            boneName, time, new float[]{0, 0, 0});
+        if (animation == null || animation.rotations.getOrDefault(boneName.toLowerCase(Locale.ROOT), List.of()).isEmpty()) {
+            // Defensive idle motion if an older Death payload has no rotation clips.
+            if (selected != null && getInt(selected, "id", -1) == 192 && boneName != null) {
+                float phase = time * (float)(Math.PI * 2.0);
+                return switch (boneName.toLowerCase(Locale.ROOT)) {
+                    case "body" -> new float[]{(float)Math.sin(phase) * 1.4f, 0, 0};
+                    case "h_head" -> new float[]{(float)Math.sin(phase * 0.55f) * 3.2f, 0,
+                        (float)Math.cos(phase * 0.55f) * 2.2f};
+                    case "arm_left" -> new float[]{15, 5 + (float)Math.sin(phase) * 3, 33 + (float)Math.sin(phase * 0.7f) * 7};
+                    case "arm_right" -> new float[]{-72, -5, -33 - (float)Math.sin(phase * 0.7f) * 7};
+                    case "tail", "tail2" -> new float[]{(float)Math.sin(phase * 0.8f) * 4, 0,
+                        (float)Math.cos(phase * 0.8f) * 5};
+                    default -> sampled;
+                };
+            }
+        }
+        return sampled;
+    }
+
+    private static float[] animationPosition(AnimationTrack animation, String boneName, float time) {
+        return animationValue(animation, animation == null ? null : animation.positions,
+            boneName, time, new float[]{0, 0, 0});
+    }
+
+    private static float[] animationScale(AnimationTrack animation, String boneName, float time) {
+        return animationValue(animation, animation == null ? null : animation.scales,
+            boneName, time, new float[]{1, 1, 1});
+    }
+
+    private static float[] animationValue(AnimationTrack animation, Map<String, List<Keyframe>> channel,
+                                          String boneName, float time, float[] fallback) {
+        if (animation == null || channel == null || boneName == null) return fallback;
+        List<Keyframe> frames = channel.get(boneName.toLowerCase(Locale.ROOT));
+        if (frames == null || frames.isEmpty()) return fallback;
         float t = animation.loop ? time % animation.length : Math.min(time, animation.length);
         if (t < 0) t += animation.length;
-        Keyframe left = frames.get(0), right = frames.get(frames.size() - 1);
+        if (frames.size() == 1) {
+            Keyframe only = frames.get(0);
+            return t < only.time && only.preValue != null ? only.preValue : only.value;
+        }
+        int leftIndex = 0, rightIndex = 1;
         float sample = t;
         if (t < frames.get(0).time) {
             if (animation.loop) {
-                left = frames.get(frames.size() - 1);
-                right = frames.get(0);
-                sample = t + animation.length;
-            } else return frames.get(0).rotation;
+                leftIndex = frames.size() - 1; rightIndex = 0; sample = t + animation.length;
+            } else return frames.get(0).preValue != null ? frames.get(0).preValue : frames.get(0).value;
         } else if (t > frames.get(frames.size() - 1).time) {
             if (animation.loop) {
-                left = frames.get(frames.size() - 1);
-                right = frames.get(0);
-                sample = t;
-            } else return frames.get(frames.size() - 1).rotation;
+                leftIndex = frames.size() - 1; rightIndex = 0;
+            } else return frames.get(frames.size() - 1).value;
         } else {
             for (int i = 0; i < frames.size() - 1; i++) {
                 if (t >= frames.get(i).time && t <= frames.get(i + 1).time) {
-                    left = frames.get(i); right = frames.get(i + 1); break;
+                    leftIndex = i; rightIndex = i + 1; break;
                 }
             }
         }
+
+        Keyframe left = frames.get(leftIndex), right = frames.get(rightIndex);
         float rightTime = right.time;
-        if (rightTime <= left.time) rightTime += animation.length;
+        if (rightIndex <= leftIndex) rightTime += animation.length;
         float alpha = Math.max(0, Math.min(1, (sample - left.time) / Math.max(0.0001f, rightTime - left.time)));
+        float[] start = left.value;
+        float[] finish = right.preValue != null ? right.preValue : right.value;
+        if ("step".equals(left.lerpMode)) return start;
+        if ("easeInOutQuad".equalsIgnoreCase(left.easing))
+            alpha = alpha < 0.5f ? 2.0f * alpha * alpha : 1.0f - (float)Math.pow(-2.0f * alpha + 2.0f, 2.0) / 2.0f;
+
+        if ("catmullrom".equals(left.lerpMode)) {
+            int prevIndex = leftIndex - 1;
+            if (prevIndex < 0) prevIndex = animation.loop ? frames.size() - 1 : leftIndex;
+            int nextIndex = rightIndex + 1;
+            if (nextIndex >= frames.size()) nextIndex = animation.loop ? 0 : rightIndex;
+            Keyframe previous = frames.get(prevIndex), next = frames.get(nextIndex);
+            // Catmull-Rom uses the previous key's post-value and the next key's
+            // pre-value; the current key's pre-value belongs to the preceding segment.
+            float[] p0 = previous.value;
+            float[] p1 = start;
+            float[] p2 = finish;
+            float[] p3 = next.preValue != null ? next.preValue : next.value;
+            float a2 = alpha * alpha, a3 = a2 * alpha;
+            float[] result = new float[3];
+            for (int i = 0; i < 3; i++)
+                result[i] = 0.5f * ((2*p1[i]) + (-p0[i]+p2[i])*alpha
+                    + (2*p0[i]-5*p1[i]+4*p2[i]-p3[i])*a2
+                    + (-p0[i]+3*p1[i]-3*p2[i]+p3[i])*a3);
+            return result;
+        }
         return new float[]{
-            left.rotation[0] + (right.rotation[0] - left.rotation[0]) * alpha,
-            left.rotation[1] + (right.rotation[1] - left.rotation[1]) * alpha,
-            left.rotation[2] + (right.rotation[2] - left.rotation[2]) * alpha
+            start[0] + (finish[0] - start[0]) * alpha,
+            start[1] + (finish[1] - start[1]) * alpha,
+            start[2] + (finish[2] - start[2]) * alpha
         };
     }
 

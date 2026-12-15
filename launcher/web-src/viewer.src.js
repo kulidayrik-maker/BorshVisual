@@ -9,7 +9,7 @@ const ANIMS = {
 };
 let wingRig=null, wingIdx=-1, viewer=null, petGroup=null, petDef=null, petBorn=0, anchor={x:14,y:22,z:0};
 const geoms=new Map(), mats=new Map(), VOX=1.1;
-let activeModel=null, activeModelRig=null, activeModelBorn=0, lastModelFrame=0;
+let activeModel=null, activeModelRig=null, activeModelBorn=0, lastModelFrame=0, previewAnimMode="idle";
 function mat(color){if(!mats.has(color))mats.set(color,new THREE.MeshLambertMaterial({color,emissive:new THREE.Color(color).multiplyScalar(.45)}));return mats.get(color);}
 function buildPet(def){const g=new THREE.Group(),rows=def.grid,h=rows.length,w=Math.max(...rows.map(r=>r.length));if(!geoms.has("box"))geoms.set("box",new THREE.BoxGeometry(VOX*.98,VOX*.98,VOX*1.3));for(let y=0;y<h;y++)for(let x=0;x<rows[y].length;x++){const ch=rows[y][x];if(ch==="."||ch===" "||!def.pal[ch])continue;const m=new THREE.Mesh(geoms.get("box"),mat(def.pal[ch]));m.position.set((x-(w-1)/2)*VOX,((h-1)/2-y)*VOX,0);g.add(m);}return g;}
 function computeAnchor(){
@@ -111,10 +111,12 @@ function buildBoneTree(geo,material,tw,th){
     const parentPivot=bone.parent?pivots.get(bone.parent)||new THREE.Vector3():new THREE.Vector3();
     // Bedrock pivots are model-space coordinates; convert them to parent-local deltas.
     g.position.copy(bp).sub(parentPivot);g.userData.bedrockPivot=bp.clone();
+    g.userData.bvBasePosition=g.position.clone();g.userData.bvBaseScale=g.scale.clone();
     const rot=bone.rotation||[0,0,0];
     // Pulse/Gecko rotates bones Z -> Y -> X. Preserve that order explicitly.
     g.rotation.order="ZYX";
     g.rotation.set(THREE.MathUtils.degToRad(-rot[0]),THREE.MathUtils.degToRad(-rot[1]),THREE.MathUtils.degToRad(rot[2]),"ZYX");
+    g.userData.bvBaseRotation={x:g.rotation.x,y:g.rotation.y,z:g.rotation.z};
     if(/wing|крыл/i.test(g.name)){g.userData.bvBaseRotationZ=g.rotation.z;wingNodes.push(g);}
     for(const cube of bone.cubes||[]){
       const cg=new THREE.Group(),cp=convertedPivot(cube.pivot||[0,0,0]);cg.position.copy(cp).sub(bp);
@@ -128,7 +130,9 @@ function buildBoneTree(geo,material,tw,th){
   }
   const root=new THREE.Group();
   for(const bone of bones){const g=groups.get(bone.name),parent=bone.parent&&groups.get(bone.parent);(parent||root).add(g);}
-  root.userData.wingNodes=wingNodes;return root;
+  root.userData.wingNodes=wingNodes;
+  root.userData.boneGroups=groups;
+  return root;
 }
 function removeLegacyWings(){
   if(wingRig?.parent)wingRig.parent.remove(wingRig);
@@ -174,9 +178,10 @@ function setModelCosmetic(item){
     // Match Pulse's original render stack: apply roll(Z), yaw(Y), then pitch(X).
     // ZYX is important for imported pets, hats and backpacks with compound rotations.
     root.rotation.order="ZYX";
+    const petFacingCorrection=(item.type==="pet"&&Number(item.id)===192)?180:0;
     root.rotation.set(
       THREE.MathUtils.degToRad(Number(mj.pitch||0)),
-      THREE.MathUtils.degToRad(Number(mj.yaw||0)),
+      THREE.MathUtils.degToRad(Number(mj.yaw||0)+petFacingCorrection),
       THREE.MathUtils.degToRad(Number(mj.roll||0)),
       "ZYX"
     );
@@ -200,14 +205,17 @@ function setModelCosmetic(item){
     // Keep the source x/y/z offsets untouched; every Pulse model was authored for
     // those exact offsets and must not be squeezed toward the player.
     const bodyYOffset=isBodyMount?(-0.3*16+6):0;
+    // Fluger's catalogue mesh has its own high Y pivot; lower only this specific
+    // wing rig so its roots sit on the back instead of above the player's head.
+    const flugerCorrection=Number(item.id)===82&&item.type==="wings"?-0.65*16:0;
     const mountX=Number(mj.x||0);
     root.position.set(
       mountX*16,
-      Number(mj.y||0)*16+Number(mj.previewY||0)*16+bodyYOffset,
+      Number(mj.y||0)*16+Number(mj.previewY||0)*16+bodyYOffset+flugerCorrection,
       Number(mj.z||0)*16*depthSign
     );
     mount.add(root);
-    activeModelRig={root,texture,material,type:item.type,pet:item.type==="pet",depthSign,basePosition:root.position.clone(),baseYaw:root.rotation.y,textureAnimation:mj.textureAnimation||null};
+    activeModelRig={root,texture,material,type:item.type,pet:item.type==="pet",depthSign,basePosition:root.position.clone(),baseYaw:root.rotation.y,textureAnimation:mj.textureAnimation||null,animations:parseBedrockAnimations(mj.animation,item.id)};
     activeModelBorn=performance.now();
   }catch(err){
     console.warn("Borsh 3D cosmetic preview failed",err);
@@ -215,6 +223,89 @@ function setModelCosmetic(item){
     activeModelRig=null;
   }
 }
+function rotationValue(value,channelName=""){
+  if(typeof value==="number"&&Number.isFinite(value))return [value,value,value];
+  if(Array.isArray(value)&&value.length===1&&Number.isFinite(Number(value[0])))return [Number(value[0]),Number(value[0]),Number(value[0])];
+  if(Array.isArray(value)&&value.length>=3)return [Number(value[0])||0,Number(value[1])||0,Number(value[2])||0];
+  if(value&&typeof value==="object")return rotationValue(value.post??value.vector??value.pre,channelName);
+  return null;
+}
+function parseBedrockFrames(channel,channelName=""){
+  const makeFrame=(time,raw)=>{
+    const value=rotationValue(raw,channelName);if(!value)return null;
+    const preValue=raw&&typeof raw==="object"&&!Array.isArray(raw)&&raw.pre!==undefined?rotationValue(raw.pre,channelName):null;
+    return {time,value,preValue,lerpMode:String(raw?.lerp_mode||"linear").toLowerCase(),easing:String(raw?.easing||"")};
+  };
+  if(Array.isArray(channel)||typeof channel==="number"){const f=makeFrame(0,channel);return f?[f]:[];}
+  if(!channel||typeof channel!=="object")return [];
+  return Object.entries(channel).map(([time,value])=>makeFrame(Number(time),value))
+    .filter(frame=>frame&&Number.isFinite(frame.time)&&frame.time>=0).sort((a,b)=>a.time-b.time);
+}
+function animationAlias(name){const key=String(name).toLowerCase();if(key.startsWith("animation.")){const dot=key.lastIndexOf(".");if(dot>"animation.".length&&dot<key.length-1)return key.slice(dot+1);}return key;}
+function animationBoneAlias(itemId,name){const bone=String(name).toLowerCase();if(Number(itemId)===45){if(bone==="wing_structure2")return "upper_wing";if(bone==="wing_structure4")return "upper_wing2";if(bone==="pitchfork")return null;}return bone;}
+function parseBedrockAnimations(animationRoot,itemId){
+  const source=animationRoot?.animations||{},result={};
+  for(const [name,animation] of Object.entries(source)){
+    const tracks={};let latest=0;
+    for(const [bone,channels] of Object.entries(animation?.bones||{})){
+      const boneName=animationBoneAlias(itemId,bone);if(!boneName)continue;
+      const boneTracks={};
+      for(const channel of ["rotation","position","scale"]){
+        const frames=parseBedrockFrames(channels?.[channel],channel);
+        if(frames.length){boneTracks[channel]=frames;latest=Math.max(latest,frames[frames.length-1].time);}
+      }
+      if(Object.keys(boneTracks).length)tracks[boneName]=boneTracks;
+    }
+    if(Object.keys(tracks).length){
+      const declaredLength=Number(animation.animation_length)||0;let length=Math.max(declaredLength,latest);if(!(length>0))length=1;const track={length,loop:animation.loop!==false,tracks};
+      const fullName=name.toLowerCase();result[fullName]=track;
+      const alias=animationAlias(fullName);if(alias!==fullName&&!result[alias])result[alias]=track;
+    }
+  }
+  return result;
+}
+function sampleBedrockTrack(track,boneName,time,channel="rotation",fallback=[0,0,0]){
+  const frames=track?.tracks?.[boneName.toLowerCase()]?.[channel];if(!frames?.length)return fallback;
+  if(frames.length===1)return frames[0].value;
+  const length=Math.max(.001,track.length),t=track.loop?((time%length)+length)%length:Math.min(time,length);
+  let leftIndex=0,rightIndex=1,sample=t;
+  if(t<frames[0].time){if(track.loop){leftIndex=frames.length-1;rightIndex=0;sample=t+length;}else return frames[0].preValue||frames[0].value;}
+  else if(t>frames[frames.length-1].time){if(track.loop){leftIndex=frames.length-1;rightIndex=0;}else return frames[frames.length-1].value;}
+  else{for(let i=0;i<frames.length-1;i++){if(t>=frames[i].time&&t<=frames[i+1].time){leftIndex=i;rightIndex=i+1;break;}}}
+  const left=frames[leftIndex],right=frames[rightIndex];let rightTime=right.time;if(rightIndex<=leftIndex)rightTime+=length;
+  let alpha=Math.max(0,Math.min(1,(sample-left.time)/Math.max(.0001,rightTime-left.time)));
+  const start=left.value,finish=right.preValue||right.value;
+  if(left.lerpMode==="step")return start;
+  if(left.easing.toLowerCase()==="easeinoutquad")alpha=alpha<.5?2*alpha*alpha:1-Math.pow(-2*alpha+2,2)/2;
+  if(left.lerpMode==="catmullrom"){
+    const prevIndex=leftIndex>0?leftIndex-1:(track.loop?frames.length-1:leftIndex);
+    const nextIndex=rightIndex<frames.length-1?rightIndex+1:(track.loop?0:rightIndex);
+    const p0=frames[prevIndex].value,p1=start,p2=finish,p3=frames[nextIndex].preValue||frames[nextIndex].value;
+    const a2=alpha*alpha,a3=a2;
+    return p1.map((v,i)=>.5*((2*v)+(-p0[i]+p2[i])*alpha+(2*p0[i]-5*v+4*p2[i]-p3[i])*a2+(-p0[i]+3*v-3*p2[i]+p3[i])*a3));
+  }
+  return start.map((v,i)=>v+(finish[i]-v)*alpha);
+}
+function applyBedrockAnimation(now){
+  const rig=activeModelRig;if(!rig?.animations||!rig.root?.userData?.boneGroups)return;
+  const all=rig.animations;
+  const track=(previewAnimMode==="moving"?(all.moving||all.walking||all.walk||all.run):(all.gui||all.idle||all.main||all.anim||all.animation||all.afk||all["4leaf_hat"]))||Object.values(all)[0];
+  if(!track)return;
+  const t=Math.max(0,(now-activeModelBorn)/1000),groups=rig.root.userData.boneGroups;
+  groups.forEach((group,name)=>{
+    const base=group.userData.bvBaseRotation||{x:0,y:0,z:0};
+    const basePosition=group.userData.bvBasePosition||group.position;
+    const baseScale=group.userData.bvBaseScale||group.scale;
+    const rotation=sampleBedrockTrack(track,name,t,"rotation");
+    const position=sampleBedrockTrack(track,name,t,"position");
+    const scale=sampleBedrockTrack(track,name,t,"scale",[1,1,1]);
+    group.rotation.order="ZYX";
+    group.rotation.set(base.x-THREE.MathUtils.degToRad(rotation[0]),base.y-THREE.MathUtils.degToRad(rotation[1]),base.z+THREE.MathUtils.degToRad(rotation[2]),"ZYX");
+    group.position.set(basePosition.x-position[0],basePosition.y+position[1],basePosition.z+position[2]);
+    group.scale.set(baseScale.x*scale[0],baseScale.y*scale[1],baseScale.z*scale[2]);
+  });
+}
+
 function tick(now){
   requestAnimationFrame(tick);
   const dt=lastModelFrame?Math.min(.05,Math.max(.001,(now-lastModelFrame)/1000)):1/60;
@@ -223,8 +314,9 @@ function tick(now){
   lookTick();animateWings(wingRig,now);
   if(petGroup){const t=now/1000,age=Math.min(1,(now-petBorn)/520),pop=age<1?1+2.2*Math.pow(age-1,3)+1.2*Math.pow(age-1,2):1;petGroup.position.set(anchor.x+Math.sin(t*.8)*.55,anchor.y+Math.sin(t*1.35)*.34,anchor.z+Math.cos(t*.8)*.55);petGroup.rotation.y=Math.sin(t*.65)*.18;petGroup.scale.setScalar(Math.max(.001,pop));}
   if(activeModelRig?.pet&&activeModelRig.basePosition){const t=now/1000;activeModelRig.root.position.y=activeModelRig.basePosition.y+Math.sin(t*1.25)*.22;activeModelRig.root.rotation.y=activeModelRig.baseYaw+Math.sin(t*.55)*.08;}
+  applyBedrockAnimation(now);
   if(activeModelRig?.textureAnimation&&activeModelRig.texture){const a=activeModelRig.textureAnimation,count=Math.max(1,Number(a.frameCount)||1),duration=Math.max(1,Number(a.frameTime)||5),frame=Math.floor(now/50/duration)%count;activeModelRig.texture.offset.y=1-(frame+1)/count;}
-  if(activeModelRig?.type==="wings"&&activeModelRig.root?.userData?.wingNodes?.length){const t=now/1000;activeModelRig.root.userData.wingNodes.forEach((g,i)=>{const base=Number(g.userData.bvBaseRotationZ)||0;const target=base+Math.sin(t*2.35+i*Math.PI)*.045;g.rotation.z+=(target-g.rotation.z)*easing;});}
+  if(activeModelRig?.type==="wings"&&!Object.keys(activeModelRig.animations||{}).length&&activeModelRig.root?.userData?.wingNodes?.length){const t=now/1000;activeModelRig.root.userData.wingNodes.forEach((g,i)=>{const base=Number(g.userData.bvBaseRotationZ)||0;const target=base+Math.sin(t*2.35+i*Math.PI)*.045;g.rotation.z+=(target-g.rotation.z)*easing;});}
 }
 requestAnimationFrame(tick);
 
@@ -253,7 +345,7 @@ const API={
   setModelCosmetic,clearModelCosmetic(){setModelCosmetic(null);},
   hasModelCosmetic(){return !!activeModel;},
   WING_STYLES:WING_STYLES.map(s=>s.name),model(){return viewer.playerObject.skin.modelType;},
-  setAnim(name){lookOn=!name||name==="idle";viewer.animation=(ANIMS[name]||ANIMS.idle)();},setSpin(on){viewer.autoRotate=!!on;},resize(w,h){if(viewer)viewer.setSize(w,h);},
+  setAnim(name){lookOn=!name||name==="idle";previewAnimMode=(name==="walk"||name==="run")?"moving":"idle";viewer.animation=(ANIMS[name]||ANIMS.idle)();},setSpin(on){viewer.autoRotate=!!on;},resize(w,h){if(viewer)viewer.setSize(w,h);},
   _debug(){return{anchor,box:new THREE.Box3().setFromObject(viewer.playerWrapper),model:activeModel?.name||null};}
 };
 window.BorshViewer=API;window.PETS=PETS;
