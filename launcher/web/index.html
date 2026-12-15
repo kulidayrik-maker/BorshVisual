@@ -166,18 +166,20 @@
     <section class="catalog-page" id="catalogPage">
       <div class="catalog-toolbar catalog-toolbar-reference">
         <label class="searchbox catalog-search"><i data-i="search"></i><input id="cosmeticSearch" placeholder="Поиск косметики..." autocomplete="off"></label>
-        <div class="filter-pills" id="cosmeticFilters"><button class="filter-pill active" data-filter="all">Все модели</button><button class="filter-pill" data-filter="wings">Крылья</button><button class="filter-pill" data-filter="hat">Головные</button><button class="filter-pill" data-filter="bodywear">Рюкзаки</button><button class="filter-pill" data-filter="pet">Питомцы</button><button class="filter-pill" data-filter="cape">Плащи</button></div>
+        <div class="filter-pills" id="cosmeticFilters"><button class="filter-pill active" data-filter="all">Все модели</button><button class="filter-pill" data-filter="wings">Крылья</button><button class="filter-pill" data-filter="hat">Головные</button><button class="filter-pill" data-filter="bodywear">Рюкзаки</button><button class="filter-pill" data-filter="pet">Питомцы</button></div>
         <select id="cosmeticSort" class="sort-select" aria-label="Сортировка"><option value="default">По популярности</option><option value="az">По названию</option></select>
-        <span class="catalog-count" id="catalogCount">100 моделей</span>
+        <span class="catalog-count" id="catalogCount">84 модели</span>
       </div>
       <div class="catalog-layout">
         <div class="catalog-grid-wrap"><div class="catalog-grid" id="catalogGrid"></div></div>
         <aside class="catalog-preview">
           <div class="catalog-preview-heading"><span>Предпросмотр косметики</span><small id="catalogPreviewNick">Player</small></div>
           <div class="catalog-player-stage" id="catalogPreviewModel"><span class="preview-kicker">3D PREVIEW</span><span class="tryon-pill" id="tryonPill" hidden></span></div>
-          <div class="catalog-preview-detail"><span class="preview-label">ВЫБРАННАЯ 3D-МОДЕЛЬ</span><h3 id="catalogSelectedName">Выбери модель</h3><p id="catalogSelectedDesc">100 моделей: питомцы, крылья, шапки, рюкзаки и плащи. Носить можно все сразу.</p><div class="wing-styles" id="wingStyles" hidden></div><div class="preview-state"><span class="state-dot"></span><span id="catalogSelectedState">Готово к примерке</span></div></div>
+          <div class="catalog-preview-detail"><span class="preview-label">ВЫБРАННАЯ 3D-МОДЕЛЬ</span><h3 id="catalogSelectedName">Выбери модель</h3><p id="catalogSelectedDesc">84 модели: крылья, головные аксессуары, рюкзаки и питомцы.</p><div class="wing-styles" id="wingStyles" hidden></div><div class="preview-state"><span class="state-dot"></span><span id="catalogSelectedState">Готово к примерке</span></div></div>
+          <p class="catalog-equip-rule">ОДНОВРЕМЕННО НАДЕТ ТОЛЬКО ОДИН ПРЕДМЕТ. НОВЫЙ ЗАМЕНЯЕТ ПРЕДЫДУЩИЙ.</p>
           <button class="btn primary full" id="catalogApply">Надеть в игре</button>
-          <small class="catalog-preview-note">Модель сохраняется в конфиг Minecraft. Для отображения в игре требуется поддержка модели в установленном моде BorshVisual.</small>
+          <button class="btn ghost full" id="catalogRemove" hidden>Снять предмет</button>
+          <small class="catalog-preview-note">Выбранный предмет сохраняется в профиле и конфиге Minecraft. Любая предыдущая косметика снимается автоматически.</small>
         </aside>
       </div>
     </section>

@@ -1,0 +1,54 @@
+# BorshVisual v25.0 — GitHub upload package
+
+This folder combines the current project with the site account-download button, the configured public URLs, and the FunPay key generator recovery fixes.
+
+## Public site settings
+
+`site/config.js` is configured with the current BorshVisual Worker URL, FunPay profile, and Google Drive launcher link. The account dashboard only reveals the launcher button after the Worker reports an active license. The Google Drive link itself is shareable, so it is not DRM; anyone who obtains the link may open it if Google Drive sharing is set to “Anyone with the link”.
+
+## Worker deployment
+
+The Worker source is in `cloudflare-worker/src/index.js`. PBKDF2 uses 100,000 iterations because the current Cloudflare Workers WebCrypto runtime rejects a larger iteration count. Deploy this Worker from the `cloudflare-worker` directory (or with the existing Cloudflare Workers deployment settings). Do not change the D1 database ID or expose `BORSH_ADMIN_KEY`.
+
+**Existing-account note:** accounts whose password hashes were generated with 600,000 iterations may need a password reset/re-registration because WebCrypto in this Worker runtime cannot verify that old count. Test an existing account after deploying before opening sales.
+
+## FunPay key generator
+
+Run `issue_funpay_codes.bat`. Select the extracted project folder if asked. If `funpay-delivery-items-PENDING.txt` exists, the script will offer to retry the same batch; choose `Y` only after deploying the updated Worker. The same saved codes are retried and are not regenerated. When the Worker confirms the batch, the pending file is renamed to `funpay-delivery-items.txt`.
+
+The generator saves plaintext keys locally before sending them to the Worker. Keep `funpay-delivery-items*.txt` private. These files are excluded by `.gitignore` and must never be committed to GitHub. Keep `BORSH_ADMIN_KEY` out of the repository.
+
+## GitHub Desktop
+
+Use this folder as the project contents for your existing local repository. Copy/replace its contents into the repository directory, review the changed files in GitHub Desktop, and commit/push. Do not add generated key files, `.env`, or `.dev.vars`.
+
+
+## v25 — Discord Presence и HUD
+
+Для Discord Rich Presence см. `DISCORD-RICH-PRESENCE-SETUP-RU.md`. Создай GitHub Actions variable `BORSH_DISCORD_APP_ID`, затем пересобери лаунчер. Список перенесённых и ещё адаптируемых систем Pulse см. `PULSE-MIGRATION-v25-RU.md`.
+
+
+## v25.2.0 — строгий слот косметики
+В каждый момент времени активен только один предмет: новый выбор снимает предыдущий. Исправлен предпросмотр крупных моделей, отключено наложение старых крыльев/питомцев/эффектов поверх выбранной 3D-модели.
+
+
+## v25.2.1 — исправление одной косметики и координат
+- Одновременно можно надеть только один предмет: 3D-модель, питомец или старый эффект.
+- Исправлен порядок трансформаций по исходному Pulse: pivot игрока → поворот Z 180° → смещение модели.
+- Уменьшены предельные размеры крыльев, шапок, рюкзаков и питомцев.
+- Исправлен реальный `viewer.js`, который загружает EXE.
+
+
+## v25.2.2 — Single Cosmetic / Preview Coordinate Fix
+- Одновременно можно надеть только один предмет: новая косметика заменяет предыдущую.
+- Каталог больше не надевает первую модель автоматически при открытии.
+- Исправлено преобразование координат preview и повороты костей/кубов по порядку Pulse.
+- Уменьшены пределы размера крыльев, шапок, рюкзаков и питомцев.
+- Убрано наложение старых эффектов на выбранную 3D-косметику.
+
+
+## v25.2.3 — исправление точек крепления косметики
+- Убрана лишняя вертикальная прибавка +6px в предпросмотре аксессуаров корпуса.
+- В игре предметы корпуса теперь крепятся на высоте 0.75 блока, головные аксессуары — на 1.5 блока.
+- Скорректированы безопасные пределы размера моделей, без чрезмерного уменьшения обычных крыльев и рюкзаков.
+- Один общий слот экипировки: новый предмет заменяет старый.

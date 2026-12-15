@@ -1087,7 +1087,5 @@ img.instance-logo.bv-emblem{width:42px;height:42px}
 .cosmetic-card.model-card.equipped:after{content:"ВЫБРАНО"}
 .catalog-source-note{font-size:9px;color:#9a8587;margin:4px 0 12px}
 
-.cape-thumb{width:46px;height:74px;border-radius:4px;background-size:294px 148px;background-position:-4.6px -4.6px;background-repeat:no-repeat;box-shadow:0 6px 18px #0009,0 0 0 1px #ffffff22;image-rendering:auto}
-#capePrev{position:absolute;right:16px;bottom:16px;width:86px;height:138px;border-radius:6px;background-size:550px 276px;background-position:-8.6px -8.6px;background-repeat:no-repeat;box-shadow:0 10px 28px #000a,0 0 0 1px #ffffff2a;z-index:3}
-#capePrev[hidden]{display:none}
-.equipped-count{color:#ff9da2;font-size:12px;margin-left:8px}
+.catalog-equip-rule{margin:0 0 9px;padding:8px 9px;border:1px solid #6b3034;border-radius:8px;background:#301719;color:#ffb8bd;font-size:8px;font-weight:800;letter-spacing:.55px;line-height:1.45;text-align:center}
+#catalogRemove{margin-top:7px}

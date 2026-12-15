@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "package": "ua.borsh.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "WorldMixin",
+    "FogMixin",
+    "ZoomMixin",
+    "CrosshairMixin",
+    "TitleMixin",
+    "TimeMixin",
+    "SwingMixin",
+    "StretchMixin",
+    "PoseMixin",
+    "AntiFireMixin",
+    "NoHurtCamMixin",
+    "WeatherMixin",
+    "PumpkinOverlayMixin",
+    "KeyboardMenuMixin",
+    "TabBadgeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

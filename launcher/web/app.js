@@ -43,12 +43,12 @@ let api = null, S = null, started = false, busy = false, toastTimer = 0;
 
 /* ───────── демо-бэкенд (когда открыто не в лаунчере) ───────── */
 const mock = (() => {
-  const st = { nick: "Borsh", pet: 1, cosmetic: 0, model_cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
+  const st = { nick: "Borsh", pet: 0, cosmetic: 0, model_cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
   const ok = v => new Promise(r => setTimeout(() => r(v), 60));
   return {
-    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "1.8.2-v23.5", skin: window.DEFAULT_SKIN, model: "auto-detect",
+    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "3.1.2-v25.2.2", skin: window.DEFAULT_SKIN, model: "auto-detect",
       mc_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft", inst_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft\\borsh", mc_found: true,
-      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.7.6-v23.5", installed_mod_version: "1.7.6-v23.5", mod_needs_update: false }),
+      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.8.9-v25.2.2", installed_mod_version: "1.8.9-v25.2.2", mod_needs_update: false }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
     account_status: () => ok({required:true,authenticated:false,username:"",server_configured:false}),
@@ -70,7 +70,9 @@ const mock = (() => {
     add_profile: n => ok({ok:false,error:"Добавление профилей доступно в приложении."}),
     select_profile: n => ok({ok:false,error:"Переключение профилей доступно в приложении."}),
     remove_profile: n => ok({ok:false,error:"Удаление профилей доступно в приложении."}),
-    set_pet: i => ok(st.pet = i), set_cosmetic: i => ok(st.cosmetic = i), set_model_cosmetic: i => ({ok:true,id:i,equipped:true,slots:(st.model_slots={...(st.model_slots||{}),pet:i})}), set_kill_effect: v => ok(st.kill_effect = v), preview_kill_effect: () => ok(true), set_ram: g => ok(st.ram = g),
+    set_pet: i => ok((st.pet = i, i > 0 ? (st.cosmetic = 0, st.model_cosmetic = 0) : 0)),
+    set_cosmetic: i => ok((st.cosmetic = i, i > 0 ? (st.pet = 0, st.model_cosmetic = 0) : 0)),
+    set_model_cosmetic: i => ok((st.model_cosmetic = i, i > 0 ? (st.pet = 0, st.cosmetic = 0) : 0)), set_kill_effect: v => ok(st.kill_effect = v), preview_kill_effect: () => ok(true), set_ram: g => ok(st.ram = g),
     pick_skin: () => ok({ ok: false, cancelled: true }),
     fetch_skin: () => ok({ ok: false, error: "В демо-режиме недоступно" }),
     friends: () => ok({ ok: true, friends: [...st.friends] }),
@@ -136,7 +138,26 @@ function renderPets() {
     b.innerHTML = `<canvas width="72" height="72"></canvas><div class="tx"><b>${p.name}</b><small>${p.desc}</small></div><span class="tick"><i data-i="check"></i></span>`;
     drawPetIcon($("canvas", b), p);
     b.onclick = async () => {
-      S.pet = p.id; await api.set_pet(p.id); BorshViewer.setPet(p.id); renderPets();
+      // One visible cosmetic at a time. Choosing a legacy pet clears the imported 3D item
+      // and the old cosmetic-effect slot before applying the pet.
+      if (p.id > 0) {
+        if (Number(S?.model_cosmetic || 0)) {
+          const cleared = await api.set_model_cosmetic(0);
+          if (cleared && cleared.ok === false) return toast("Не удалось снять 3D-косметику", cleared.error || "", true);
+          S.model_cosmetic = 0;
+        }
+        // Clear an unsaved catalogue try-on as well; only the item selected below remains visible.
+        BorshViewer.clearModelCosmetic();
+        modelCatalogSelected = 0;
+        BorshViewer.setWings(-1);
+        S.cosmetic = 0;
+        await api.set_cosmetic(0);
+        BorshViewer.setWings(-1);
+      }
+      S.pet = p.id;
+      await api.set_pet(p.id);
+      BorshViewer.setPet(p.id);
+      renderPets(); renderCosmetics(); renderCatalog();
     };
     list.appendChild(b);
   });
@@ -152,7 +173,24 @@ function renderCosmetics() {
     b.className = "pet" + (item.id === S.cosmetic ? " sel" : "");
     b.innerHTML = `<span class="cosmetic-icon">${item.icon}</span><div class="tx"><b>${item.name}</b><small>${item.desc}</small></div><span class="tick"><i data-i="check"></i></span>`;
     b.onclick = async () => {
-      S.cosmetic = item.id; await api.set_cosmetic(item.id); renderCosmetics();
+      // Legacy effects share the same equipment slot as Pulse 3D cosmetics.
+      if (item.id > 0) {
+        if (Number(S?.model_cosmetic || 0)) {
+          const cleared = await api.set_model_cosmetic(0);
+          if (cleared && cleared.ok === false) return toast("Не удалось снять 3D-косметику", cleared.error || "", true);
+          S.model_cosmetic = 0;
+        }
+        // Clear an unsaved catalogue try-on as well before applying a legacy effect.
+        BorshViewer.clearModelCosmetic();
+        modelCatalogSelected = 0;
+        BorshViewer.setWings(-1);
+        S.pet = 0;
+        await api.set_pet(0);
+        BorshViewer.setPet(0);
+      }
+      S.cosmetic = item.id;
+      await api.set_cosmetic(item.id);
+      renderCosmetics(); renderPets(); renderCatalog();
       toast("Косметика выбрана", item.name);
     };
     list.appendChild(b);
@@ -235,7 +273,10 @@ let wingStyle = 0;
 function syncWings() {
   if (!window.BorshViewer || !BorshViewer.setWings) return;
   const inCatalog = $("#app").dataset.view === "cosmetics";
-  BorshViewer.setWings((inCatalog ? catalogSelected === 2 : S.cosmetic === 2) ? wingStyle : -1);
+  // The 3D catalogue has its own single-item equipment slot. Do not layer
+  // the legacy particle wings or pixel pet over imported Pulse models.
+  BorshViewer.setWings((!inCatalog && !Number(S?.model_cosmetic||0) && S.cosmetic === 2) ? wingStyle : -1);
+  if(inCatalog || Number(S?.model_cosmetic||0)) BorshViewer.setPet(0);
   const pill = $("#tryonPill");
   if (pill) { const it = COSMETICS.find(x => x.id === catalogSelected); const show = inCatalog && it && it.id !== 0 && it.id !== S.cosmetic; pill.hidden = !show; if (show) pill.textContent = "Примерка: " + it.name; }
   const ws = $("#wingStyles");
@@ -246,10 +287,8 @@ function syncWings() {
 }
 let catalogFilter = "all", modFilter = "all", catalogSelected = 0;
 let pulseModelItems = [], pulseModelsLoaded = false, modelCatalogSelected = 0;
-const MODEL_CATEGORY = {wings:"Крылья",hat:"Головные аксессуары",bodywear:"Рюкзаки и аксессуары",pet:"Питомцы",cape:"Плащи"};
-const MODEL_ICON = {wings:"🪽",hat:"👑",bodywear:"🎒",pet:"🐾",cape:"🧣"};
-const equippedIds=()=>new Set(Object.values(S?.model_slots||{}).map(Number));
-const capeStyle=x=>`background-image:url(data:image/png;base64,${x.texture})`;
+const MODEL_CATEGORY = {wings:"Крылья",hat:"Головные аксессуары",bodywear:"Рюкзаки и аксессуары",pet:"Питомцы"};
+const MODEL_ICON = {wings:"🪽",hat:"👑",bodywear:"🎒",pet:"🐾"};
 async function loadPulseModelCatalog(){
   if(pulseModelsLoaded)return pulseModelItems;
   try{
@@ -258,8 +297,11 @@ async function loadPulseModelCatalog(){
     const data=await response.json();
     pulseModelItems=Array.isArray(data.items)?data.items:[];
     pulseModelsLoaded=true;
-    if(!modelCatalogSelected){const first=Object.values(S?.model_slots||{})[0];if(first)modelCatalogSelected=Number(first)||0;}
-    if(modelCatalogSelected){const saved=pulseModelItems.find(x=>x.id===modelCatalogSelected);if(saved&&saved.type!=="cape")BorshViewer.setModelCosmetic(saved);}
+    // Show an equipped model only. Never auto-preview the first catalogue entry:
+    // otherwise opening the page can look like several random accessories appeared.
+    modelCatalogSelected=Number(S?.model_cosmetic||0);
+    if(modelCatalogSelected){const saved=pulseModelItems.find(x=>x.id===modelCatalogSelected);if(saved){BorshViewer.setPet(0);BorshViewer.setWings(-1);BorshViewer.setModelCosmetic(saved);}else BorshViewer.clearModelCosmetic();}
+    else BorshViewer.clearModelCosmetic();
     return pulseModelItems;
   }catch(error){console.error("Pulse model catalog unavailable",error);toast("Каталог 3D-моделей", "Не удалось загрузить каталог моделей.", true);return [];}
 }
@@ -270,39 +312,49 @@ function renderCatalog(){
     const q=( $("#cosmeticSearch")?.value||"").trim().toLocaleLowerCase("ru");
     let items=pulseModelItems.filter(x=>(catalogFilter==="all"||x.type===catalogFilter)&&(!q||(x.name+" "+(x.author||"")).toLocaleLowerCase("ru").includes(q)));
     if($("#cosmeticSort")?.value==="az")items.sort((a,b)=>a.name.localeCompare(b.name,"ru"));
-    const worn=equippedIds();
+    const activeId=Number(S?.model_cosmetic||0);
     $("#catalogCount").textContent=`${items.length} / ${pulseModelItems.length} моделей`;
-    grid.innerHTML=items.map(x=>`<button class="cosmetic-card model-card${worn.has(x.id)?" equipped":""}${x.id===modelCatalogSelected?" focused":""}" data-model-id="${x.id}"><span class="model-card-art">${x.type==="cape"?`<i class="cape-thumb" style="${capeStyle(x)}"></i>`:(MODEL_ICON[x.type]||"◆")}</span><span class="cosmetic-card-meta"><span class="model-card-type">${escapeHtml(MODEL_CATEGORY[x.type]||x.type)}</span><span class="cosmetic-unlocked">3D MODEL</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.author||"Автор не указан")}</small><span class="cosmetic-card-foot">${worn.has(x.id)?"✓ Надето":"Примерить"}<i>›</i></span></button>`).join("")||`<div class="empty-state">Ничего не найдено. Попробуй другой запрос.</div>`;
+    grid.innerHTML=items.map(x=>`<button class="cosmetic-card model-card${x.id===activeId?" equipped":""}${x.id===modelCatalogSelected?" focused":""}" data-model-id="${x.id}"><span class="model-card-art">${MODEL_ICON[x.type]||"◆"}</span><span class="cosmetic-card-meta"><span class="model-card-type">${escapeHtml(MODEL_CATEGORY[x.type]||x.type)}</span><span class="cosmetic-unlocked">3D MODEL</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.author||"Автор не указан")}</small><span class="cosmetic-card-foot">${x.id===activeId?"✓ Надето":"Примерить"}<i>›</i></span></button>`).join("")||`<div class="empty-state">Ничего не найдено. Попробуй другой запрос.</div>`;
     $$(".model-card",grid).forEach(b=>b.onclick=()=>{modelCatalogSelected=Number(b.dataset.modelId);updateCatalogPreview();renderCatalog();});
-    if(!modelCatalogSelected&&items.length)modelCatalogSelected=items[0].id;
     updateCatalogPreview();
   });
 }
 function updateCatalogPreview(){
   const item=pulseModelItems.find(x=>x.id===modelCatalogSelected);
-  const worn=equippedIds();
-  const stage=$("#catalogPreviewModel");
-  let cp=$("#capePrev");
-  if(!item){$("#catalogSelectedName").textContent="Выбери модель";$("#catalogSelectedDesc").textContent="Загружаем каталог 3D-косметики…";return;}
-  const isWorn=worn.has(item.id), count=worn.size;
-  $("#catalogSelectedName").textContent=item.name;
-  $("#catalogSelectedDesc").textContent=modelCosmeticDescription(item)+(count?` · надето сейчас: ${count}`:"");
-  $("#catalogSelectedState").textContent=isWorn?"Надето: увидишь в игре, друзья тоже":(item.type==="cape"?"Плащ виден в игре (в лаунчере показана текстура)":"3D-модель загружена для примерки");
-  $("#catalogApply").textContent=isWorn?"Снять":"Надеть в игре";
-  $("#catalogApply").disabled=false;
-  if(item.type==="cape"){
-    if(window.BorshViewer?.clearModelCosmetic)BorshViewer.clearModelCosmetic();
-    if(!cp&&stage){cp=document.createElement("div");cp.id="capePrev";stage.appendChild(cp);}
-    if(cp){cp.hidden=false;cp.style.backgroundImage=`url(data:image/png;base64,${item.texture})`;}
-  }else{
-    if(cp)cp.hidden=true;
-    if(window.BorshViewer?.setModelCosmetic)BorshViewer.setModelCosmetic(item);
+  const activeId=Number(S?.model_cosmetic||0);
+  if(!item){
+    $("#catalogSelectedName").textContent="Ничего не примеряется";
+    $("#catalogSelectedDesc").textContent="Выбери один предмет. Новый предмет заменит предыдущий.";
+    $("#catalogSelectedState").textContent=activeId?"Надет один предмет":"Все предметы сняты";
+    $("#catalogApply").disabled=true;
+    const removeButton=$("#catalogRemove");if(removeButton)removeButton.hidden=!activeId;
+    if(!activeId&&window.BorshViewer?.clearModelCosmetic)BorshViewer.clearModelCosmetic();
+    return;
   }
+  $("#catalogSelectedName").textContent=item.name;
+  $("#catalogSelectedDesc").textContent=modelCosmeticDescription(item);
+  $("#catalogSelectedState").textContent=item.id===activeId?"Уже выбрана в лаунчере":"3D-модель загружена для примерки";
+  $("#catalogApply").textContent=item.id===activeId?"Уже выбрано":"Надеть в игре";
+  $("#catalogApply").disabled=item.id===activeId;
+  if(window.BorshViewer?.setModelCosmetic){BorshViewer.setPet(0);BorshViewer.setWings(-1);BorshViewer.setModelCosmetic(item);}
+  const removeButton=$("#catalogRemove");
+  if(removeButton)removeButton.hidden=!(activeId||modelCatalogSelected);
   $("#catalogApply").onclick=async()=>{
     const result=await api.set_model_cosmetic(item.id);
     if(result&&result.ok===false)return toast("Не удалось применить косметику",result.error||"",true);
-    S.model_slots=result.slots||{};renderCatalog();
-    toast(result.equipped?"Надето":"Снято",result.equipped?`${item.name}. Загрузится при запуске Minecraft, друзья с Borsh Visual тоже увидят.`:item.name);
+    S.model_cosmetic=item.id;S.pet=0;S.cosmetic=0;
+    if(api.set_pet)await api.set_pet(0);if(api.set_cosmetic)await api.set_cosmetic(0);
+    BorshViewer.setPet(0);BorshViewer.setWings(-1);
+    renderCatalog();toast("Косметика надета",`${item.name}. Предыдущий предмет снят.`);
+  };
+  if(removeButton)removeButton.onclick=async()=>{
+    if(activeId){
+      const result=await api.set_model_cosmetic(0);
+      if(result&&result.ok===false)return toast("Не удалось снять косметику",result.error||"",true);
+      S.model_cosmetic=0;
+    }
+    modelCatalogSelected=0;BorshViewer.clearModelCosmetic();renderCatalog();
+    toast("Косметика снята","На персонаже больше нет надетых 3D-предметов.");
   };
 }
 

@@ -37,6 +37,9 @@ public final class Cosmetics {
     }
     public static void tick(MinecraftClient mc) {
         if (mc.player == null || mc.world == null || mc.player.age % (Config.ON[34] ? 4 : 2) != 0) return;
+        // Aura particles are part of the same single wearable slot. Do not layer them
+        // over a selected 3D model, pet, or legacy cosmetic effect.
+        if (ModelCosmetics.isEquipped() || Borsh.pet > 0 || Borsh.cosmetic > 0) return;
         var p = mc.player; pulse++;
         int[] colors = {0xB388FF, 0x292333, 0x55C8FF, 0x8B5CFF};
         int color = colors[aura];

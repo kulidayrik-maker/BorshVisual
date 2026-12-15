@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Borsh Launcher</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="boot-splash" id="bootSplash" aria-label="Borsh Visual">
+  <div class="boot-orbit orbit-a"></div><div class="boot-orbit orbit-b"></div>
+  <img class="boot-emblem" src="emblem.png" alt="BV">
+  <div class="boot-word">BORSH <b>VISUAL</b></div>
+  <div class="boot-caption">CUSTOM MINECRAFT EXPERIENCE</div>
+  <div class="boot-progress"><span></span></div>
+  <div class="boot-loading">ЗАГРУЗКА ЛАУНЧЕРА</div>
+</div>
+<div class="app" id="app" data-view="home">
+
+  <header class="titlebar">
+    <div class="brand pywebview-drag-region">
+      <img class="logo-emblem" src="emblem.png" alt="BV">
+      <b>Borsh Launcher</b><span class="ver" id="ver">2.1.1</span>
+    </div>
+    <div class="drag pywebview-drag-region"></div>
+    <div class="chip" title="Время в игре"><i data-i="clock"></i><span id="playtime">0ч 0м</span></div>
+    <button class="account" id="accountBtn" title="Войти в аккаунт Borsh">
+      <canvas id="avatar" width="8" height="8"></canvas><span id="accountName">Player</span>
+    </button>
+    <div class="winctl">
+      <button id="btnMin" title="Свернуть"><i data-i="min"></i></button>
+      <button id="btnClose" class="close" title="Закрыть"><i data-i="x"></i></button>
+    </div>
+  </header>
+
+  <nav class="side">
+    <button class="nav active" data-view="home" title="Главная"><i data-i="home"></i></button>
+    <button class="nav" data-view="instances" title="Сборки"><i data-i="layers"></i></button>
+    <button class="nav" data-view="cosmetics" title="Косметика"><i data-i="spark"></i></button>
+    <button class="nav" data-view="accounts" title="Аккаунты"><i data-i="user"></i></button>
+    <button class="nav" data-view="friends" title="Друзья"><i data-i="users"></i></button>
+    <button class="nav" data-view="mods" title="Моды"><i data-i="cube"></i></button>
+    <button class="nav" data-view="assistant" title="ИИ-помощник"><i data-i="spark"></i></button>
+    <button class="nav" data-view="killfx" title="Kill Effects"><i data-i="paw"></i></button>
+    <div class="grow"></div>
+    <button class="nav" data-view="settings" title="Настройки"><i data-i="gear"></i></button>
+    <button class="nav" id="btnFolder" title="Папка игры"><i data-i="folder"></i></button>
+  </nav>
+
+  <main class="content">
+    <!-- ── сцена со скином ── -->
+    <section class="stagecol">
+      <div class="stage" id="stage">
+        <div class="stage-brand"><img class="stage-mark" src="emblem.png" alt="BV"><span><b>BORSH VISUAL</b><small>YOUR GAME. YOUR STYLE.</small></span></div>
+        <div class="stage-status"><i></i> CLIENT READY</div>
+        <div class="rays"></div>
+        <div class="floor"></div>
+        <canvas id="skinCanvas"></canvas>
+        <div class="nametag">
+          <span id="tagName">Player</span>
+          <button id="tagGear" title="Скин"><i data-i="gear"></i></button>
+        </div>
+        <div class="hint">Крути мышкой</div>
+      </div>
+
+      <div class="playrow">
+        <button class="play" id="playBtn">
+          <span class="fill" id="playFill"></span>
+          <span class="label"><i data-i="play" id="playIcon"></i><span id="playText">Играть</span></span>
+        </button>
+        <button class="sq" id="btnFolder2" title="Открыть папку игры"><i data-i="folder"></i></button>
+      </div>
+
+      <div class="cards" id="cards">
+        <div class="cards-title"><i data-i="cube"></i>Компоненты сборки</div>
+        <div class="cardrow" id="cardRow"></div>
+      </div>
+    </section>
+
+    <!-- ── правая панель ── -->
+    <aside class="panel">
+      <div class="home-friends" id="homeFriends"><div class="hf-head"><i data-i="users"></i><b>Друзья</b><em id="hfCount">0</em></div><div class="hf-list" id="hfList"></div><button class="hf-open" id="hfOpen">Найти друзей <span>→</span></button></div>
+      <div class="pane" id="pane-pets">
+        <div class="panel-head"><i data-i="paw"></i><span>Питомцы</span><em id="petCurrent">нет</em></div>
+        <div class="petlist" id="petList"></div>
+      </div>
+
+      <div class="pane" id="pane-cosmetics">
+        <div class="panel-head"><i data-i="spark"></i><span>Косметика персонажа</span><em id="cosmeticCurrent">нет</em></div>
+        <p class="muted cosmetic-intro">Эффекты вокруг персонажа в Minecraft. Для показа друзьям нужна настроенная синхронизация Borsh Visual.</p>
+        <div class="petlist" id="cosmeticList"></div>
+      </div>
+
+    </aside>
+
+    <!-- ── настройки ── -->
+    <section class="settings" id="settings">
+      <h2>Настройки</h2>
+      <div class="grid2">
+        <div class="box">
+          <h3>Ник</h3>
+          <div class="row"><input id="nickInput" maxlength="16" spellcheck="false"><button class="btn primary" id="btnNickSave">Сохранить</button></div>
+          <p class="muted">3–16 символов: латиница, цифры, _. Игра запускается в офлайн-режиме.</p>
+        </div>
+        <div class="box">
+          <h3>Память для игры: <b id="ramVal">4</b> ГБ</h3>
+          <input type="range" id="ram" min="2" max="12" step="1">
+          <p class="muted">Для Fabric с этим модом обычно хватает 3–4 ГБ.</p>
+        </div>
+        <div class="box wide">
+          <h3>Minecraft</h3>
+          <div class="kv"><span>Папка Minecraft</span><code id="mcDir">—</code></div>
+          <div class="kv"><span>Папка сборки (моды, настройки)</span><code id="instDir">—</code></div>
+          <div class="kv"><span>Версия</span><code>Minecraft 1.21.4 · Fabric 0.16.10</code></div>
+          <div class="row end"><button class="btn" id="btnFolder3"><i data-i="folder"></i>Открыть папку</button></div>
+        </div>
+      </div>
+      <div class="box wide character-preview-settings"><h3>Предпросмотр персонажа</h3><div class="chips" id="animChips"></div><label class="switch"><input type="checkbox" id="spin"><span class="knob"></span>Авто-вращение модели</label></div>
+    </section>
+
+    <!-- ── Kill Effects ── -->
+    <section class="kill-page" id="killPage">
+      <div class="friends-head"><div><h2>Kill Effects</h2><p>Кастомные визуальные эффекты при убийстве. Видны только тебе.</p></div><div class="friend-count">1 эффект</div></div>
+      <div class="kill-card" id="shahedCard">
+        <div class="kill-preview"><div class="sky-glow"></div><div class="drone3d"><span class="wing left"></span><span class="body"></span><span class="wing right"></span><span class="tail"></span></div><div class="preview-cloud"></div><span class="preview-tag">3D PREVIEW</span></div>
+        <div class="kill-info"><div class="kill-title"><div><span class="rarity">LEGENDARY</span><h3>SHAHED</h3></div><span class="rarity-dot"></span></div>
+          <p>Реалистичный серый дрон появляется высоко в небе, оставляет тонкий дымный след и резко пикирует к месту убийства. Небольшой огненный взрыв, чёрный дым и лёгкая тряска камеры.</p>
+          <div class="kill-spec"><span>Длительность <b>5 сек.</b></span><span>Качество <b>Максимум</b></span><span>Видимость <b>Только ты</b></span><span>Триггер <b>Каждое убийство</b></span></div>
+          <div class="kill-actions"><button class="btn primary" id="killSelect">Выбрать эффект</button><button class="btn" id="killPreview">Просмотр</button></div>
+          <small class="muted" id="killStatus">Не выбран</small>
+        </div>
+      </div>
+      <p class="friends-note">Эффект косметический: не наносит урон, не ломает блоки и не создаёт настоящих игровых сущностей. Для работы нужен Borsh Visual в установленной сборке.</p>
+    </section>
+
+    <!-- ── Друзья: широкий список + правая панель, как в референсе ── -->
+    <section class="friends-page" id="friendsPage">
+      <div class="friends-workspace">
+        <section class="friends-main-panel">
+          <div class="friends-page-title"><h2>Друзья</h2><span class="friend-count" id="friendCount">0 друзей</span></div>
+          <div class="friend-tabs"><button class="friend-tab active" data-friend-tab="friends">Друзья <span id="friendTabCount">0</span></button><button class="friend-tab" data-friend-tab="incoming">Заявки <span>0</span></button><button class="friend-tab" data-friend-tab="sent">Отправленные <span>0</span></button></div>
+          <div class="friends-list-head"><div><h3>Мои друзья</h3><p class="muted">Твой список игроков Borsh Visual</p></div><button class="btn ghost" id="btnFriendsRefresh">Обновить</button></div>
+          <div class="friend-list" id="friendList"></div>
+        </section>
+        <aside class="friends-side-panel">
+          <section class="friends-side-card">
+            <h3>Добавить друга</h3>
+            <p class="muted">Вставь персональный код Borsh друга. После добавления он появится в списке друзей у вас обоих.</p>
+            <input id="friendNick" maxlength="180" placeholder="Код друга BV-XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off">
+            <button class="btn primary full" id="btnFriendAdd"><i data-i="userPlus"></i>Добавить друга</button>
+          </section>
+          <section class="friends-side-card">
+            <h3>Твой код Borsh</h3>
+            <p class="muted">Поделись кодом с другом. Одного добавления достаточно: дружба синхронизируется для обоих аккаунтов.</p>
+            <div class="friend-code-box"><code id="friendCodeValue">Войди в аккаунт</code><button class="btn" id="btnFriendCodeCopy" type="button">Копировать</button></div>
+          </section>
+          <section class="friends-side-card friend-local-card">
+            <h3>Твой список друзей</h3>
+            <div class="friend-local-count"><span id="friendLocalCount">0</span><small>сохранено локально</small></div>
+            <p class="muted">Список хранится локально в профиле. Для взаимного отображения аксессуаров обменяйтесь кодами и добавьте друг друга.</p>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <section class="catalog-page" id="catalogPage">
+      <div class="catalog-toolbar catalog-toolbar-reference">
+        <label class="searchbox catalog-search"><i data-i="search"></i><input id="cosmeticSearch" placeholder="Поиск косметики..." autocomplete="off"></label>
+        <div class="filter-pills" id="cosmeticFilters"><button class="filter-pill active" data-filter="all">Все модели</button><button class="filter-pill" data-filter="wings">Крылья</button><button class="filter-pill" data-filter="hat">Головные</button><button class="filter-pill" data-filter="bodywear">Рюкзаки</button><button class="filter-pill" data-filter="pet">Питомцы</button></div>
+        <select id="cosmeticSort" class="sort-select" aria-label="Сортировка"><option value="default">По популярности</option><option value="az">По названию</option></select>
+        <span class="catalog-count" id="catalogCount">84 модели</span>
+      </div>
+      <div class="catalog-layout">
+        <div class="catalog-grid-wrap"><div class="catalog-grid" id="catalogGrid"></div></div>
+        <aside class="catalog-preview">
+          <div class="catalog-preview-heading"><span>Предпросмотр косметики</span><small id="catalogPreviewNick">Player</small></div>
+          <div class="catalog-player-stage" id="catalogPreviewModel"><span class="preview-kicker">3D PREVIEW</span><span class="tryon-pill" id="tryonPill" hidden></span></div>
+          <div class="catalog-preview-detail"><span class="preview-label">ВЫБРАННАЯ 3D-МОДЕЛЬ</span><h3 id="catalogSelectedName">Выбери модель</h3><p id="catalogSelectedDesc">84 модели: крылья, головные аксессуары, рюкзаки и питомцы.</p><div class="wing-styles" id="wingStyles" hidden></div><div class="preview-state"><span class="state-dot"></span><span id="catalogSelectedState">Готово к примерке</span></div></div>
+          <p class="catalog-equip-rule">ОДНОВРЕМЕННО НАДЕТ ТОЛЬКО ОДИН ПРЕДМЕТ. НОВЫЙ ЗАМЕНЯЕТ ПРЕДЫДУЩИЙ.</p>
+          <button class="btn primary full" id="catalogApply">Надеть в игре</button>
+          <button class="btn ghost full" id="catalogRemove" hidden>Снять предмет</button>
+          <small class="catalog-preview-note">Выбранный предмет сохраняется в профиле и конфиге Minecraft. Любая предыдущая косметика снимается автоматически.</small>
+        </aside>
+      </div>
+    </section>
+    <section class="accounts-page" id="accountsPage">
+      <div class="account-workspace">
+        <section class="account-showcase">
+          <div class="account-scene" id="accountPreview"><span class="preview-kicker">ПРЕДПРОСМОТР ПЕРСОНАЖА</span><div class="account-scene-glow"></div><div class="account-nameplate"><span id="profileNick">Player</span><small id="accountSessionLabel">Игровой профиль</small></div></div>
+          <div class="account-skin-shelf">
+            <div class="skin-shelf-head"><div><h3>Скины</h3><p>Выбери или загрузи внешний вид персонажа.</p></div><button class="btn primary" id="btnSkinFile"><i data-i="upload"></i>Загрузить свой скин</button></div>
+            <div class="skin-tools"><label class="searchbox"><i data-i="user"></i><input id="skinNick" maxlength="16" placeholder="Ник Minecraft для загрузки скина" spellcheck="false"></label><button class="btn" id="btnSkinNick">Загрузить по нику</button><button class="btn ghost" id="btnSkinReset">Стандартный скин</button><span id="skinModel" class="skin-model-label">Классика</span></div>
+            <div class="skin-selection-row"><div class="skin-selection-card active"><div class="skin-thumb current-skin-thumb"><canvas id="avatarSkinThumb" width="8" height="8"></canvas></div><span><b>Текущий скин</b><small>Активный профиль</small></span><i>✓</i></div><div class="skin-selection-info">Скин сохраняется локально и используется лаунчером при запуске игры.</div></div>
+          </div>
+        </section>
+        <aside class="account-side-panel">
+          <div class="account-side-heading"><h3>Игровые профили</h3><p>Создавай несколько Minecraft-ников внутри своего аккаунта Borsh.</p></div>
+          <div class="borsh-account-card"><span class="eyebrow">BORSH ACCOUNT</span><b id="borshAccountName">Не выполнен вход</b><small id="borshAccountToken">Войди, чтобы получить код друга</small><div class="row"><button class="btn" id="borshCopyCode">Копировать код</button><button class="btn ghost" id="borshLogout">Выйти</button></div></div>
+          <div class="account-security-card"><b>Безопасность аккаунта</b><input type="password" id="accountCurrentPassword" placeholder="Текущий пароль" autocomplete="current-password"><input type="password" id="accountNewPassword" placeholder="Новый пароль (от 10 символов)" autocomplete="new-password"><button class="btn full" id="accountChangePassword">Сменить пароль</button><small>Новый пароль сохранится только на этом компьютере.</small></div>
+          <div id="accountProfiles" class="account-profiles"></div>
+          <div class="row account-add-row"><input id="newProfileNick" maxlength="16" placeholder="Новый аккаунт"><button class="btn primary" id="addProfileBtn">＋</button></div>
+          <div class="account-side-actions"><button class="btn full" id="accountInfoBtn">Информация об аккаунте</button><button class="btn full" id="accountCosmeticsBtn"><i data-i="spark"></i>Изменить косметику</button></div>
+          <div class="account-name-edit"><label for="profileNickInput">Игровой ник</label><div class="row"><input id="profileNickInput" maxlength="16" spellcheck="false"><button class="btn primary" id="profileNickSave">Сохранить</button></div></div>
+          <div class="account-warning account-microsoft-panel">
+            <b id="microsoftAuthTitle">Вход Microsoft</b>
+            <span id="microsoftAuthText">Для серверов с online-mode нужен настоящий Microsoft-аккаунт Minecraft Java Edition. Пароль вводится только на официальной странице Microsoft.</span>
+            <label for="microsoftClientId">Application (client) ID</label>
+            <input id="microsoftClientId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false">
+            <div class="row microsoft-auth-actions"><button class="btn" id="saveMicrosoftClientId">Сохранить ID</button><button class="btn primary" id="loginMicrosoftBtn">Войти через Microsoft</button></div>
+            <button class="btn ghost full" id="logoutMicrosoftBtn" hidden>Выйти из Microsoft</button>
+            <small class="microsoft-auth-foot">Нужен Client ID своего приложения Entra. Redirect URI: http://localhost:8765. Новому приложению может потребоваться разрешение Minecraft API. Никогда не вводи пароль здесь.</small>
+          </div>
+        </aside>
+      </div>
+    </section>
+    <section class="mods-page" id="modsPage">
+      <div class="mods-workspace">
+        <section class="mods-main-panel">
+          <div class="mods-topline"><div><h2>Моды</h2><p>Найди моды и управляй компонентами выбранной сборки.</p></div><span class="catalog-count" id="modsCount">4 компонента</span></div>
+          <div class="mods-toolbar mods-toolbar-reference"><label class="searchbox"><i data-i="search"></i><input id="modSearch" placeholder="Поиск по Modrinth..." autocomplete="off"></label><div class="mods-target">Установка в: <b>Borsh Visual 1.21.4</b></div></div>
+          <div class="mods-source-caption" id="modsSourceCaption">Компоненты текущей сборки</div>
+          <div class="mods-list" id="modsList"></div>
+        </section>
+        <aside class="mods-filter-panel">
+          <div class="mods-sourcebar"><div class="source-tabs"><button class="source-tab active" data-source="modrinth">Modrinth</button><button class="source-tab" data-source="curseforge">CurseForge</button><button class="source-tab" data-source="local">Мои моды</button></div></div>
+          <div class="mods-filter-group"><div class="mods-filter-title"><b>Категории</b><span>3 категории</span></div><div class="filter-pills mods-categories" id="modFilters"><button class="filter-pill active" data-filter="all">Все категории</button><button class="filter-pill" data-filter="core">Основа и API</button><button class="filter-pill" data-filter="visual">Визуал и HUD</button></div></div>
+          <div class="mods-filter-group"><div class="mods-filter-title"><b>Версии игры</b><span>Fabric</span></div><div class="game-version-grid"><button class="game-version active" data-game-version="1.21.4">1.21.4</button><button class="game-version" data-game-version="1.21.1">1.21.1</button><button class="game-version" data-game-version="1.20.6">1.20.6</button><button class="game-version" data-game-version="1.16.5">1.16.5</button></div><select class="sr-only" id="modGameVersion" aria-label="Версия Minecraft"><option value="1.21.4">1.21.4</option><option value="1.21.1">1.21.1</option><option value="1.20.6">1.20.6</option><option value="1.16.5">1.16.5</option></select></div>
+          <div class="mods-filter-foot">Каталог Modrinth доступен через поиск. Для CurseForge требуется отдельный API-ключ.</div>
+        </aside>
+      </div>
+    </section>
+    <section class="instances-page" id="instancesPage">
+      <div class="instances-toolbar">
+        <label class="searchbox instance-search"><i data-i="search"></i><input id="instanceSearch" placeholder="Поиск сборок" autocomplete="off"></label>
+        <div class="instance-toolbar-actions"><button class="btn" id="btnOpenVersions"><i data-i="folder"></i>Папка версий</button><button class="btn" id="btnImportBuild"><i data-i="upload"></i>Импорт</button><button class="btn primary" id="btnNewInstance">＋ Создать сборку</button></div>
+      </div>
+      <section class="instance-group"><div class="instance-section-title"><b>Borsh Visual</b><span>Основная сборка</span></div>
+        <div class="instance-grid" id="instanceGrid">
+          <article class="instance-card current"><div class="instance-card-top"><img class="instance-logo bv-emblem" src="emblem.png" alt="BV"><button class="dots-btn" id="instanceMore" title="Действия">•••</button></div><h3>Borsh Visual 1.21.4</h3><div class="instance-tags"><span>Fabric 1.21.4</span><span>Borsh Visual</span></div><div class="instance-stats"><span>◷ <b id="instancePlaytime">0ч 0м</b></span><span>▦ <b id="instanceModsCount">3</b> модов</span></div><button class="btn primary full" id="instancePlay">▶ Играть</button></article>
+        </div>
+      </section>
+      <section class="instance-group"><div class="instance-section-title"><b>Мои сборки</b><span>Пользовательские профили</span></div>
+        <div class="instance-empty"><div class="instance-empty-icon">＋</div><div><b>Здесь появятся твои сборки</b><small>Создай отдельный игровой профиль или импортируй готовую сборку.</small></div><button class="btn" id="btnNewInstanceEmpty">Создать сборку</button></div>
+      </section>
+      <section class="instance-group"><div class="instance-section-title"><b>Версии</b><span>Доступные профили Minecraft</span></div>
+        <div class="instance-grid versions-grid">
+          <article class="instance-card version-card"><div class="instance-card-top"><span class="instance-logo vanilla">MC</span><span class="instance-status idle">Шаблон</span></div><h3>Vanilla 1.21.4</h3><div class="instance-tags"><span>Без модов</span><span>Официальная</span></div><div class="instance-stats"><span>Отдельный профиль</span><span>Не создан</span></div><button class="btn full" id="instanceVanilla">Создать профиль</button></article>
+          <article class="instance-card version-card"><div class="instance-card-top"><span class="instance-logo fabric-logo">F</span><span class="instance-status"><i></i>В составе Borsh</span></div><h3>Fabric 1.21.4</h3><div class="instance-tags"><span>Fabric Loader 0.16.10</span></div><div class="instance-stats"><span>Используется в Borsh Visual</span><span>Основная сборка</span></div><button class="btn full" id="instanceFabricPlay">Запустить Borsh Visual</button></article>
+        </div>
+      </section>
+      <div class="instance-footnote">Запуск доступен для основной сборки Borsh Visual. Отдельные независимые профили будут запускаться после подключения менеджера сборок.</div>
+    </section>
+    <section class="assistant-page" id="assistantPage">
+      <div class="assistant-shell">
+        <aside class="assistant-history">
+          <div class="assistant-history-head"><div><span class="eyebrow">BORSH AI</span><h2>ИИ-помощник</h2></div><button class="btn primary" id="assistantNew">＋ Новый чат</button></div>
+          <div class="assistant-history-list"><button class="history-item active"><span class="history-dot"></span><span><b>Диагностика Minecraft</b><small>Текущий чат</small></span></button><button class="history-item" id="assistantCrashQuick"><span class="history-dot warn"></span><span><b>Проверка вылета</b><small>Анализ последнего лога</small></span></button></div>
+          <div class="assistant-history-foot">Локальный помощник диагностики</div>
+        </aside>
+        <div class="assistant-chat">
+          <div class="assistant-chat-head"><div class="assistant-avatar">✦</div><div><b>Borsh Assistant</b><small><i></i> Анализ логов на этом ПК</small></div><span class="assistant-model">DIAGNOSTICS</span></div>
+          <div class="assistant-messages" id="assistantMessages"><div class="assistant-message bot"><b>Привет! Я помогу разобраться с вылетами Minecraft.</b><p>Вставь сюда crash-report или latest.log. Я проверю ошибки модов, шейдеров, Java и нехватку памяти и предложу конкретные шаги.</p><div class="assistant-checks"><span>✓ Поиск ошибок Java</span><span>✓ Проверка модов и mixin</span><span>✓ Анализ шейдеров</span></div></div></div>
+          <div class="assistant-composer"><textarea id="assistantInput" rows="3" placeholder="Опиши проблему или вставь сюда лог вылета…"></textarea><div class="assistant-composer-foot"><span>Не отправляй пароли, токены и личные данные из логов.</span><div><button class="btn" id="assistantClear">Очистить</button><button class="btn primary" id="assistantSend">⌁ Анализировать</button></div></div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="account-gate" id="accountGate" hidden>
+  <div class="account-gate-card">
+    <button class="gate-close" id="gateClose" type="button" aria-label="Закрыть">×</button>
+    <div class="gate-brand"><img class="gate-logo" src="emblem.png" alt="BV"><span><b>BORSH VISUAL</b><small>YOUR ACCOUNT · YOUR GAME</small></span></div>
+    <div class="gate-heading"><span class="eyebrow">BORSH ACCOUNT</span><h1>Войти в аккаунт</h1><p>Войди, чтобы запустить игру и синхронизировать друзей и косметику.</p></div>
+    <label class="gate-label" for="gateAccountName">Логин</label>
+    <input class="gate-input" id="gateAccountName" type="text" placeholder="Твой логин Borsh" maxlength="16" autocomplete="username">
+    <label class="gate-label" for="gatePassword">Пароль</label>
+    <input class="gate-input" type="password" id="gatePassword" autocomplete="current-password" placeholder="Пароль от аккаунта" maxlength="128">
+    <div class="gate-error" id="gateError" role="alert"></div>
+    <button class="btn primary full gate-submit" id="gateLogin" type="button">Войти и продолжить</button>
+    <button class="gate-site-link" id="gateWebsiteBtn" type="button">Создать аккаунт на сайте <span>↗</span></button>
+    <details class="gate-connection" id="gateConnection">
+      <summary>Настройка подключения</summary>
+      <label class="gate-label" for="gateServerUrl">Сервер аккаунтов (HTTPS)</label>
+      <input class="gate-input" id="gateServerUrl" type="url" placeholder="https://borshvisual-accounts....workers.dev" autocomplete="url">
+      <label class="gate-label" for="gateSiteUrl">Сайт BorshVisual (HTTPS)</label>
+      <input class="gate-input" id="gateSiteUrl" type="url" placeholder="https://твой-сайт.pages.dev" autocomplete="url">
+      <button class="btn full" id="gateSaveConnection" type="button">Сохранить адреса</button>
+      <small>Эти адреса настраиваются один раз. Регистрация аккаунтов выполняется на сайте, не в лаунчере.</small>
+    </details>
+    <small class="gate-foot">Для запуска BorshVisual нужен активный аккаунт. Если ты ещё не зарегистрирован, активируй ключ покупки и создай аккаунт на сайте.</small>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="viewer.js"></script>
+<script src="default_skin.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

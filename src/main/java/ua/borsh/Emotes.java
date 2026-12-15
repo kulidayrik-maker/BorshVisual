@@ -80,7 +80,6 @@ public class Emotes {
     private static final Map<UUID, String> users = new HashMap<>();     // кто сейчас в сети с Borsh Visual на этом сервере
     private static final Map<UUID, Integer> pets = new HashMap<>();     // их питомцы
     private static final Map<UUID, Integer> cosmetics = new HashMap<>(); // их косметические эффекты
-    private static final Map<UUID, Map<String, Integer>> models = new HashMap<>(); // их 3D-аксессуары (слот -> номер в каталоге)
     private static final Map<UUID, Long> lastBeat = new HashMap<>(), lastChange = new HashMap<>(), seenT = new HashMap<>();
     private static String room = "";
     private static UUID self;
@@ -401,8 +400,6 @@ public class Emotes {
     }
 
     public static boolean remoteVisible(PlayerEntity p) { return visible(p); }
-    /** 3D-аксессуары друга (слот -> номер в каталоге) или null, если ему нельзя их показывать. */
-    public static Map<String, Integer> remoteModels(PlayerEntity p) { return visible(p) ? models.get(p.getUuid()) : null; }
     public static RemoteStyle remoteStyle(PlayerEntity p) {
         return p == null || !visible(p) ? null : styles.get(p.getUuid());
     }
@@ -499,7 +496,6 @@ public class Emotes {
         o.addProperty("halo", Config.ON[70]);
         o.addProperty("orbit", Config.ON[71]);
         o.addProperty("cape", Config.ON[75]);
-        o.add("mc", ModelCosmetics.slotsJson());
         if (lastPhraseStamp > 0) { o.addProperty("q", lastPhrase); o.addProperty("qt", lastPhraseStamp); }
         if (localGraffiti != null && System.currentTimeMillis() - localGraffiti.stamp() <= 15 * 60_000L) {
             o.addProperty("gx", localGraffiti.x()); o.addProperty("gy", localGraffiti.y()); o.addProperty("gz", localGraffiti.z());
@@ -566,7 +562,7 @@ public class Emotes {
         first = true;
         busy = false;
         nextBeat = nextPoll = 0;
-        users.clear(); badgeNames.clear(); pets.clear(); cosmetics.clear(); models.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
+        users.clear(); badgeNames.clear(); pets.clear(); cosmetics.clear(); lastBeat.clear(); lastChange.clear(); seenT.clear();
         seenPhraseStamp.clear(); remoteGraffiti.clear();
         sharedFriendLists.clear();
         Party.clearRemote();
@@ -611,13 +607,14 @@ public class Emotes {
         for (var pl : mc.world.getPlayers()) {
             boolean me = pl.getUuid().equals(self);
             if (pl.isSpectator() || !me && !visible(pl)) continue;
-            int pet = me ? Borsh.pet : pets.getOrDefault(pl.getUuid(), 0);
+            boolean importedCosmeticEquipped = me && ModelCosmetics.isEquipped();
+            int pet = importedCosmeticEquipped ? 0 : (me ? Borsh.pet : pets.getOrDefault(pl.getUuid(), 0));
             if (pet > 0 && pl.age % 4 == 0) {
                 double k = now / 500.0 + (pl.getUuid().hashCode() & 7);
                 mc.world.addParticle(petParticle(pet),
                     pl.getX() + Math.cos(k) * 0.9, pl.getY() + 1.7 + Math.sin(k * 2) * 0.15, pl.getZ() + Math.sin(k) * 0.9, 0, 0, 0);
             }
-            int cosmetic = me ? Borsh.cosmetic : cosmetics.getOrDefault(pl.getUuid(), 0);
+            int cosmetic = importedCosmeticEquipped ? 0 : (me ? Borsh.cosmetic : cosmetics.getOrDefault(pl.getUuid(), 0));
             if (cosmetic > 0) cosmeticEffect(mc, pl, cosmetic, now);
             if (!me) {
                 RemoteStyle style = styles.get(pl.getUuid());
@@ -665,7 +662,6 @@ public class Emotes {
         Map<UUID, String> aliveUsers = new HashMap<>();
         Map<UUID, Integer> alivePets = new HashMap<>();
         Map<UUID, Integer> aliveCosmetics = new HashMap<>();
-        Map<UUID, Map<String, Integer>> aliveModels = new HashMap<>();
         Map<UUID, RemoteStyle> aliveStyles = new HashMap<>();
         Map<UUID, Set<String>> aliveFriendLists = new HashMap<>();
         Map<UUID, Party.RemoteInfo> aliveParty = new HashMap<>();
@@ -697,7 +693,6 @@ public class Emotes {
                 aliveUsers.put(id, remoteName);
                 aliveParty.put(id, Party.readPresence(remoteName, o));
                 alivePets.put(id, o.has("p") ? o.get("p").getAsInt() : 0);
-                aliveModels.put(id, ModelCosmetics.parseSlots(o.get("mc")));
                 aliveCosmetics.put(id, o.has("c") ? Math.max(0, Math.min(5, o.get("c").getAsInt())) : 0);
                 Set<String> remoteFriendNames = new HashSet<>();
                 if (o.has("f") && o.get("f").isJsonArray()) {
@@ -761,7 +756,6 @@ public class Emotes {
             users.clear(); users.putAll(aliveUsers);
             badgeNames.clear(); for (String n : aliveUsers.values()) if (n != null && n.length() >= 3) badgeNames.add(n.toLowerCase(Locale.ROOT));
             pets.clear(); pets.putAll(alivePets);
-            models.clear(); models.putAll(aliveModels);
             cosmetics.clear(); cosmetics.putAll(aliveCosmetics);
             styles.clear(); styles.putAll(aliveStyles);
 

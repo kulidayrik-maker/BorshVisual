@@ -17,8 +17,7 @@
     "WeatherMixin",
     "PumpkinOverlayMixin",
     "KeyboardMenuMixin",
-    "TabBadgeMixin",
-    "CapeMixin"
+    "TabBadgeMixin"
   ],
   "injectors": {
     "defaultRequire": 1

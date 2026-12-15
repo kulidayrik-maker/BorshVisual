@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: borshvisual-accounts
+    runtime: python
+    plan: starter
+    buildCommand: "python -m compileall -q auth_server"
+    startCommand: "python -m auth_server.server"
+    healthCheckPath: /health
+    disk:
+      name: borsh-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: BORSH_DB_PATH
+        value: /var/data/borsh.sqlite3
+      - key: BORSH_ADMIN_KEY
+        generateValue: true

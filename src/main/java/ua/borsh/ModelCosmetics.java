@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
@@ -15,39 +14,36 @@ import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 
 import java.io.ByteArrayInputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
-import java.util.zip.GZIPInputStream;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * 3D-аксессуары из каталога Pulse: питомец, крылья, головной убор, рюкзак и плащ — все одновременно.
- * Лаунчер пишет выбор в config/borshvisual-model-cosmetics.json ({"pet":id,"wings":id,...}).
- * Сами модели лежат внутри мода (catalog.json.gz), поэтому по сети ходят только номера:
- * друзья с Borsh Visual видят твои аксессуары, а ты — их.
+ * Renders the selected Bedrock-geometry cosmetic locally in third person.
+ * The launcher writes the selected model and its texture to config/borshvisual-model-cosmetic.json.
+ * This implementation is intentionally local-only; sharing models with other players needs a server relay.
  */
 public final class ModelCosmetics {
-    public static final List<String> SLOTS = List.of("pet", "wings", "hat", "bodywear", "cape");
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("borshvisual-model-cosmetics.json");
-    private static final Path LEGACY = FabricLoader.getInstance().getConfigDir().resolve("borshvisual-model-cosmetic.json");
-
-    private static volatile Map<Integer, JsonObject> catalog;
-    private static boolean catalogStarted;
-    private static volatile Map<String, Integer> local = Map.of();
-    private static Path lastFile;
-    private static long lastModified = Long.MIN_VALUE, lastSize = -1, lastPoll;
-    private static final Map<Integer, Entry> ENTRIES = new HashMap<>();
-    private static final Set<Integer> FAILED = new HashSet<>();
-    private static final Map<Integer, Identifier> CAPES = new HashMap<>();
-    private static final Map<UUID, double[]> PETS = new HashMap<>();
+    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("borshvisual-model-cosmetic.json");
+    private static final Identifier TEXTURE_ID = Identifier.of("borshvisual", "cosmetics/selected");
+    private static final String[] FACES = {"west", "east", "north", "south", "up", "down"};
+    private static long lastModified = Long.MIN_VALUE;
+    private static long lastSize = -1;
+    private static long lastPoll;
+    private static JsonObject selected;
+    private static NativeImageBackedTexture texture;
+    private static Map<String, AnimationTrack> animations = Map.of();
     private static String lastError = "";
 
     private static final class Keyframe {
@@ -63,240 +59,143 @@ public final class ModelCosmetics {
             this.length = Math.max(.001f, length); this.loop = loop; this.bones = bones;
         }
     }
-    private static final class Entry {
-        String type;
-        JsonObject modelJson, geometry;
-        Identifier texture;
-        Map<String, AnimationTrack> animations;
-        Map<String, JsonObject> byName = new HashMap<>();
-        List<JsonObject> roots = new ArrayList<>();
-        float tw, th;
-        int position;
-    }
     private ModelCosmetics() {}
 
-    // ---------- каталог и выбор ----------
-
-    private static synchronized void ensureCatalog() {
-        if (catalogStarted) return;
-        catalogStarted = true;
-        Thread t = new Thread(() -> {
-            Map<Integer, JsonObject> map = new HashMap<>();
-            try (var in = ModelCosmetics.class.getResourceAsStream("/assets/borshvisual/cosmetics/catalog.json.gz")) {
-                if (in != null) {
-                    JsonArray all = JsonParser.parseReader(new InputStreamReader(new GZIPInputStream(in), StandardCharsets.UTF_8)).getAsJsonArray();
-                    for (JsonElement e : all) { JsonObject o = e.getAsJsonObject(); map.put(o.get("id").getAsInt(), o); }
-                }
-            } catch (Exception ex) {
-                System.err.println("[BorshVisual] Не удалось загрузить каталог аксессуаров: " + ex);
-            }
-            catalog = map;
-        }, "borsh-cosmetic-catalog");
-        t.setDaemon(true);
-        t.start();
-    }
+    /** True when a launcher-selected 3D item is present; used to prevent cosmetic stacking. */
+    public static boolean isEquipped() { return selected != null || Files.exists(FILE); }
 
     public static void tick(MinecraftClient mc) {
         if (mc == null) return;
-        ensureCatalog();
         if (++lastPoll % 20 != 0) return;
+        reloadIfChanged(mc);
+    }
+
+    private static void reloadIfChanged(MinecraftClient mc) {
         try {
-            Path f = Files.exists(FILE) ? FILE : Files.exists(LEGACY) ? LEGACY : null;
-            if (f == null) { local = Map.of(); lastFile = null; lastModified = Long.MIN_VALUE; return; }
-            long modified = Files.getLastModifiedTime(f).toMillis(), size = Files.size(f);
-            if (f.equals(lastFile) && modified == lastModified && size == lastSize) return;
-            JsonObject root = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
-            Map<String, Integer> next = new LinkedHashMap<>();
-            if (f.equals(FILE)) {
-                for (String slot : SLOTS) if (root.has(slot) && root.get(slot).getAsInt() > 0) next.put(slot, root.get(slot).getAsInt());
-            } else if (root.has("id") && root.has("type") && SLOTS.contains(root.get("type").getAsString())) {
-                next.put(root.get("type").getAsString(), root.get("id").getAsInt());   // старый формат: один предмет
+            if (!Files.exists(FILE)) {
+                if (selected != null || texture != null) clear(mc);
+                lastModified = Long.MIN_VALUE;
+                lastSize = -1;
+                return;
             }
-            local = Map.copyOf(next);
-            lastFile = f; lastModified = modified; lastSize = size; lastError = "";
+            long modified = Files.getLastModifiedTime(FILE).toMillis();
+            long size = Files.size(FILE);
+            if (modified == lastModified && size == lastSize) return;
+            String raw = Files.readString(FILE, StandardCharsets.UTF_8);
+            JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
+            JsonObject modelJson = root.has("model_json") && root.get("model_json").isJsonObject()
+                ? root.getAsJsonObject("model_json") : null;
+            if (modelJson == null || !modelJson.has("model") || !modelJson.has("texture")) {
+                clear(mc);
+                lastModified = modified;
+                lastSize = size;
+                return;
+            }
+            byte[] imageBytes = Base64.getDecoder().decode(modelJson.get("texture").getAsString());
+            NativeImage image;
+            try (ByteArrayInputStream in = new ByteArrayInputStream(imageBytes)) {
+                image = NativeImage.read(in);
+            }
+            if (texture != null) {
+                mc.getTextureManager().destroyTexture(TEXTURE_ID);
+                texture = null;
+            }
+            NativeImageBackedTexture next = new NativeImageBackedTexture(image);
+            mc.getTextureManager().registerTexture(TEXTURE_ID, next);
+            texture = next;
+            selected = root;
+            animations = parseAnimations(modelJson);
+            lastModified = modified;
+            lastSize = size;
+            lastError = "";
         } catch (Exception e) {
             String message = e.getClass().getSimpleName() + ": " + e.getMessage();
-            if (!message.equals(lastError)) { System.err.println("[BorshVisual] Выбор аксессуаров не прочитан: " + message); lastError = message; }
-        }
-    }
-
-    /** Мой выбор для отправки друзьям: {"pet":12,"cape":75}. */
-    public static JsonObject slotsJson() {
-        JsonObject o = new JsonObject();
-        for (Map.Entry<String, Integer> e : local.entrySet()) o.addProperty(e.getKey(), e.getValue());
-        return o;
-    }
-
-    /** Разбор чужого выбора из presence: только известные слоты и разумные номера. */
-    public static Map<String, Integer> parseSlots(JsonElement el) {
-        if (el == null || !el.isJsonObject()) return Map.of();
-        Map<String, Integer> out = new LinkedHashMap<>();
-        for (String slot : SLOTS) {
-            try {
-                JsonElement v = el.getAsJsonObject().get(slot);
-                if (v != null && v.isJsonPrimitive()) { int id = v.getAsInt(); if (id > 0 && id < 100000) out.put(slot, id); }
-            } catch (RuntimeException ignored) { }
-        }
-        return Map.copyOf(out);
-    }
-
-    // ---------- плащи ----------
-
-    private static NativeImageBackedTexture decode(String base64) throws Exception {
-        byte[] bytes = Base64.getDecoder().decode(base64);
-        try (ByteArrayInputStream in = new ByteArrayInputStream(bytes)) { return new NativeImageBackedTexture(NativeImage.read(in)); }
-    }
-
-    /** Текстура плаща игрока или null. Зовётся из CapeMixin при получении скина. */
-    public static Identifier capeFor(AbstractClientPlayerEntity p) {
-        var mc = MinecraftClient.getInstance();
-        if (mc.world == null || mc.player == null) return null;
-        Map<String, Integer> slots = p == mc.player ? local : Emotes.remoteModels(p);
-        Integer id = slots == null ? null : slots.get("cape");
-        if (id == null) return null;
-        Identifier known = CAPES.get(id);
-        if (known != null) return known;
-        Map<Integer, JsonObject> cat = catalog;
-        if (cat == null || FAILED.contains(-id) || !mc.isOnThread()) return null;
-        try {
-            JsonObject item = cat.get(id);
-            if (item == null || !item.has("texture")) { FAILED.add(-id); return null; }
-            Identifier tex = Identifier.of("borshvisual", "cosmetics/cape" + id);
-            mc.getTextureManager().registerTexture(tex, decode(item.get("texture").getAsString()));
-            CAPES.put(id, tex);
-            return tex;
-        } catch (Exception e) {
-            FAILED.add(-id);
-            System.err.println("[BorshVisual] Плащ " + id + " не загружен: " + e);
-            return null;
-        }
-    }
-
-    // ---------- модели ----------
-
-    private static Entry entry(MinecraftClient mc, int id) {
-        Entry e = ENTRIES.get(id);
-        if (e != null) return e;
-        Map<Integer, JsonObject> cat = catalog;
-        if (cat == null || FAILED.contains(id)) return null;
-        try {
-            JsonObject item = cat.get(id);
-            if (item == null || !item.has("model_json")) { FAILED.add(id); return null; }
-            JsonObject mj = item.getAsJsonObject("model_json");
-            JsonArray geometries = mj.getAsJsonObject("model").getAsJsonArray("minecraft:geometry");
-            if (geometries == null || geometries.isEmpty()) { FAILED.add(id); return null; }
-            e = new Entry();
-            e.type = getString(item, "type", "");
-            e.modelJson = mj;
-            e.geometry = geometries.get(0).getAsJsonObject();
-            JsonObject description = e.geometry.has("description") ? e.geometry.getAsJsonObject("description") : new JsonObject();
-            e.tw = getFloat(description, "texture_width", 64);
-            e.th = getFloat(description, "texture_height", 64);
-            e.position = getInt(mj, "pos", 1);
-            e.animations = parseAnimations(mj);
-            JsonArray bones = e.geometry.has("bones") ? e.geometry.getAsJsonArray("bones") : new JsonArray();
-            for (JsonElement b : bones) if (b.isJsonObject()) e.byName.put(getString(b.getAsJsonObject(), "name", ""), b.getAsJsonObject());
-            for (JsonElement b : bones) {
-                if (!b.isJsonObject()) continue;
-                JsonObject bone = b.getAsJsonObject();
-                if (!bone.has("parent") || !e.byName.containsKey(bone.get("parent").getAsString())) e.roots.add(bone);
-            }
-            e.texture = Identifier.of("borshvisual", "cosmetics/m" + id);
-            mc.getTextureManager().registerTexture(e.texture, decode(mj.get("texture").getAsString()));
-            ENTRIES.put(id, e);
-            return e;
-        } catch (Exception ex) {
-            FAILED.add(id);
-            System.err.println("[BorshVisual] Аксессуар " + id + " не загружен: " + ex);
-            return null;
-        }
-    }
-
-    /** Рисует аксессуары меня (от третьего лица) и друзей с Borsh Visual. Вызывается из WorldVisuals. */
-    public static void renderAll(MinecraftClient mc, MatrixStack matrices, VertexConsumerProvider consumers, boolean thirdPerson) {
-        if (mc.world == null || mc.player == null || catalog == null) return;
-        float td = mc.getRenderTickCounter().getTickDelta(true);
-        for (AbstractClientPlayerEntity p : mc.world.getPlayers()) {
-            boolean me = p == mc.player;
-            if (!p.isAlive() || p.isSpectator() || p.isInvisible() || me && !thirdPerson) continue;
-            if (!me && mc.player.squaredDistanceTo(p) > 4096) continue;
-            Map<String, Integer> slots = me ? local : Emotes.remoteModels(p);
-            if (slots == null || slots.isEmpty()) continue;
-            for (Map.Entry<String, Integer> s : slots.entrySet()) {
-                if ("cape".equals(s.getKey())) continue;
-                Entry en = entry(mc, s.getValue());
-                if (en != null) draw(mc, matrices, consumers, p, en, td);
+            if (!message.equals(lastError)) {
+                System.err.println("[BorshVisual] Failed to load selected 3D cosmetic: " + message);
+                lastError = message;
             }
         }
-        if (PETS.size() > 64) PETS.clear();
     }
 
-    private static float wrapDeg(double d) {
-        while (d > 180) d -= 360;
-        while (d < -180) d += 360;
-        return (float) d;
+    private static void clear(MinecraftClient mc) {
+        selected = null;
+        animations = Map.of();
+        try { mc.getTextureManager().destroyTexture(TEXTURE_ID); } catch (Exception ignored) {}
+        texture = null;
     }
 
-    private static void draw(MinecraftClient mc, MatrixStack matrices, VertexConsumerProvider consumers,
-                             AbstractClientPlayerEntity player, Entry en, float td) {
+    public static void render(MinecraftClient mc, MatrixStack matrices, VertexConsumerProvider consumers,
+                              net.minecraft.client.network.ClientPlayerEntity player, boolean thirdPerson) {
+        if (!thirdPerson || selected == null || texture == null || player == null || !player.isAlive()) return;
+        boolean matricesPushed = false;
         try {
-            JsonObject mj = en.modelJson;
-            boolean pet = "pet".equals(en.type);
-            float x = getFloat(mj, "x", 0), y = getFloat(mj, "y", 0), z = getFloat(mj, "z", 0);
-            float scale = clamp(getFloat(mj, "scale", 1), 0.1f, 3.0f);
-            float yaw = getFloat(mj, "yaw", 0), pitch = getFloat(mj, "pitch", 0), roll = getFloat(mj, "roll", 0);
-            float age = player.age + td;
-            double px = player.prevX + (player.getX() - player.prevX) * td;
-            double py = player.prevY + (player.getY() - player.prevY) * td;
-            double pz = player.prevZ + (player.getZ() - player.prevZ) * td;
-            float bodyYaw = MathHelper.lerpAngleDegrees(td, player.prevBodyYaw, player.bodyYaw);
-            float headYaw = MathHelper.lerpAngleDegrees(td, player.prevHeadYaw, player.headYaw);
-            float headPitch = player.prevPitch + (player.getPitch() - player.prevPitch) * td;
-            AnimationTrack animation = chooseAnimation(player, en.animations);
+            JsonObject modelJson = selected.getAsJsonObject("model_json");
+            JsonObject model = modelJson.getAsJsonObject("model");
+            JsonArray geometries = model.getAsJsonArray("minecraft:geometry");
+            if (geometries == null || geometries.isEmpty()) return;
+            JsonObject geometry = geometries.get(0).getAsJsonObject();
+            JsonObject description = geometry.has("description") ? geometry.getAsJsonObject("description") : new JsonObject();
+            float textureWidth = getFloat(description, "texture_width", 64);
+            float textureHeight = getFloat(description, "texture_height", 64);
+            int position = getInt(modelJson, "pos", 1);
+            boolean headMounted = position == 2 || "hat".equals(getString(selected, "type", ""));
+            AnimationTrack animation = chooseAnimation(player);
+            float animationTime = (player.age + mc.getRenderTickCounter().getTickDelta(true)) / 20.0f;
+            float x = getFloat(modelJson, "x", 0);
+            float y = getFloat(modelJson, "y", 0);
+            float z = getFloat(modelJson, "z", 0);
+            float scale = clamp(getFloat(modelJson, "scale", 1), 0.1f, 3.0f);
+            scale = fitModelScale(geometry, getString(selected, "type", ""), scale);
+            float yaw = getFloat(modelJson, "yaw", 0);
+            float pitch = getFloat(modelJson, "pitch", 0);
+            float roll = getFloat(modelJson, "roll", 0);
+            float age = player.age + mc.getRenderTickCounter().getTickDelta(true);
 
             matrices.push();
-            if (pet) {
-                // питомец плавно летит за хозяином, а не приклеен к нему
-                double[] st = PETS.computeIfAbsent(player.getUuid(), k -> new double[]{Double.NaN, 0, 0, 0, 0});
-                double r = Math.toRadians(bodyYaw);
-                double tx = px - Math.cos(r) * 0.85 + Math.sin(r) * 0.35;
-                double ty = py + 0.85 + Math.sin(age * 0.09) * 0.06;
-                double tz = pz - Math.sin(r) * 0.85 - Math.cos(r) * 0.35;
-                long now = System.nanoTime();
-                if (Double.isNaN(st[0]) || Math.hypot(tx - st[0], tz - st[2]) > 8) { st[0] = tx; st[1] = ty; st[2] = tz; st[3] = bodyYaw; st[4] = now; }
-                double f = 1 - Math.exp(-Math.min(0.1, (now - st[4]) / 1e9) * 6);
-                st[4] = now;
-                st[0] += (tx - st[0]) * f; st[1] += (ty - st[1]) * f; st[2] += (tz - st[2]) * f;
-                st[3] += wrapDeg(bodyYaw - st[3]) * f;
-                matrices.translate(st[0], st[1], st[2]);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) (180.0 - st[3])));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) Math.sin(age * 0.035) * 18));
-                scale *= 0.72f;
-            } else {
-                matrices.translate(px, py - (player.isSneaking() ? 0.18 : 0), pz);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - bodyYaw));
-                if (en.position == 2) {
-                    matrices.translate(0, 1.5, 0);
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(headYaw - bodyYaw));
-                    matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(headPitch));
-                } else {
-                    matrices.translate(0, 1.2, 0);
-                }
+            matricesPushed = true;
+            matrices.translate(player.getX(), player.getY(), player.getZ());
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - player.getBodyYaw()));
+            // Vanilla player model root is 1.5 blocks above the entity origin.
+            // This renderer runs from WorldRender (outside LivingEntityRenderer's
+            // model-space X/Y flip). Pulse's inner Z180 is cancelled by that outer
+            // flip, so in world space we use the final frame directly: no extra Z180.
+            matrices.translate(0, headMounted ? 1.5 : 0.75, 0);
+            if (headMounted) {
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(player.getHeadYaw() - player.getBodyYaw()));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(player.getPitch()));
             }
-            matrices.translate(x, y, z);
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(180));
+            matrices.translate(x, y + (headMounted ? 0f : -0.3f), z);
+            // Pulse root order: Y yaw -> X pitch -> Z roll. Preserve pitch sign.
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-pitch));
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitch));
             matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(roll));
             matrices.scale(scale, scale, scale);
 
-            VertexConsumer out = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(en.texture));
-            for (JsonObject bone : en.roots) renderBone(out, matrices, bone, en.byName, en.tw, en.th, animation, age / 20.0f, 0);
+            VertexConsumer out = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(TEXTURE_ID));
+            JsonArray bones = geometry.has("bones") ? geometry.getAsJsonArray("bones") : new JsonArray();
+            Map<String, JsonObject> byName = new HashMap<>();
+            for (JsonElement element : bones) {
+                if (!element.isJsonObject()) continue;
+                JsonObject bone = element.getAsJsonObject();
+                byName.put(getString(bone, "name", ""), bone);
+            }
+            for (JsonElement element : bones) {
+                if (!element.isJsonObject()) continue;
+                JsonObject bone = element.getAsJsonObject();
+                if (!bone.has("parent") || !byName.containsKey(bone.get("parent").getAsString())) {
+                    renderBone(out, matrices, bone, byName, textureWidth, textureHeight, animation, animationTime, 0);
+                }
+            }
             matrices.pop();
+            matricesPushed = false;
         } catch (Exception e) {
+            if (matricesPushed) {
+                try { matrices.pop(); } catch (Exception ignored) {}
+            }
+            // Avoid log spam from cosmetic data; the model is optional and should never crash rendering.
             if (!e.getClass().getSimpleName().equals(lastError)) {
                 lastError = e.getClass().getSimpleName();
-                System.err.println("[BorshVisual] 3D-аксессуар пропущен: " + e);
+                System.err.println("[BorshVisual] 3D cosmetic render skipped: " + e);
             }
         }
     }
@@ -310,9 +209,10 @@ public final class ModelCosmetics {
         matrices.translate(-pivot[0] / 16.0, pivot[1] / 16.0, pivot[2] / 16.0);
         float[] rotation = array3(bone, "rotation");
         float[] animated = animationRotation(animation, getString(bone, "name", ""), animationTime);
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-(rotation[0] + animated[0])));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-(rotation[1] + animated[1])));
+        // Pulse's Gecko helper applies rotations in Z → Y → X order.
         matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotation[2] + animated[2]));
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-(rotation[1] + animated[1])));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-(rotation[0] + animated[0])));
         matrices.translate(pivot[0] / 16.0, -pivot[1] / 16.0, -pivot[2] / 16.0);
         if (bone.has("cubes") && bone.get("cubes").isJsonArray()) {
             for (JsonElement cube : bone.getAsJsonArray("cubes")) {
@@ -350,9 +250,10 @@ public final class ModelCosmetics {
         String[] faceNames = {"west","east","north","south","up","down"};
         matrices.push();
         matrices.translate(-pivot[0] / 16.0, pivot[1] / 16.0, pivot[2] / 16.0);
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-rotation[0]));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-rotation[1]));
+        // Match Pulse's cube rotation order: Z → Y → X.
         matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotation[2]));
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-rotation[1]));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-rotation[0]));
         matrices.translate(pivot[0] / 16.0, -pivot[1] / 16.0, -pivot[2] / 16.0);
         MatrixStack.Entry entry = matrices.peek();
         for (int face = 0; face < faceNames.length; face++) {
@@ -463,15 +364,15 @@ public final class ModelCosmetics {
         return null;
     }
 
-    private static AnimationTrack chooseAnimation(PlayerEntity player, Map<String, AnimationTrack> animations) {
+    private static AnimationTrack chooseAnimation(net.minecraft.client.network.ClientPlayerEntity player) {
         if (animations.isEmpty()) return null;
         String[] preferred;
         if (player.isGliding()) preferred = new String[]{"elytra", "flying", "fly"};
         else if (player.isSwimming()) preferred = new String[]{"swimming", "swimmings", "idle.water"};
         else if (player.isSneaking()) preferred = new String[]{"sneak", "idle.sneak"};
         else {
-            double dx = player.getX() - player.prevX, dz = player.getZ() - player.prevZ;
-            if (dx * dx + dz * dz > 0.0016) preferred = new String[]{"moving", "walking", "walk", "run"};
+            var velocity = player.getVelocity();
+            if (velocity.x * velocity.x + velocity.z * velocity.z > 0.003) preferred = new String[]{"moving", "walking", "walk", "run"};
             else preferred = new String[]{"idle", "main", "anim"};
         }
         for (String candidate : preferred) {
@@ -522,6 +423,49 @@ public final class ModelCosmetics {
     private static float[] faceNormal(int face) {
         return switch(face){case 0 -> new float[]{-1,0,0};case 1 -> new float[]{1,0,0};case 2 -> new float[]{0,0,-1};case 3 -> new float[]{0,0,1};case 4 -> new float[]{0,1,0};default -> new float[]{0,-1,0};};
     }
+    /** Bounds oversized imported models around a sane player-sized envelope. */
+    private static float fitModelScale(JsonObject geometry, String type, float authoredScale) {
+        float minX=Float.POSITIVE_INFINITY, minY=Float.POSITIVE_INFINITY, minZ=Float.POSITIVE_INFINITY;
+        float maxX=Float.NEGATIVE_INFINITY, maxY=Float.NEGATIVE_INFINITY, maxZ=Float.NEGATIVE_INFINITY;
+        JsonArray bones = geometry.has("bones") && geometry.get("bones").isJsonArray()
+            ? geometry.getAsJsonArray("bones") : new JsonArray();
+        for (JsonElement element : bones) {
+            if (!element.isJsonObject()) continue;
+            JsonObject bone = element.getAsJsonObject();
+            // Include pivots in the conservative envelope; cube coordinates alone
+            // can under-estimate animated/parented models with remote pivots.
+            float[] bp = array3(bone, "pivot");
+            minX=Math.min(minX,bp[0]); minY=Math.min(minY,bp[1]); minZ=Math.min(minZ,bp[2]);
+            maxX=Math.max(maxX,bp[0]); maxY=Math.max(maxY,bp[1]); maxZ=Math.max(maxZ,bp[2]);
+            if (!bone.has("cubes") || !bone.get("cubes").isJsonArray()) continue;
+            for (JsonElement cubeElement : bone.getAsJsonArray("cubes")) {
+                if (!cubeElement.isJsonObject()) continue;
+                JsonObject cube = cubeElement.getAsJsonObject();
+                float[] origin = array3(cube, "origin");
+                float[] size = array3(cube, "size");
+                float inflate = getFloat(cube, "inflate", getFloat(bone, "inflate", 0));
+                minX=Math.min(minX, origin[0]-inflate); minY=Math.min(minY, origin[1]-inflate); minZ=Math.min(minZ, origin[2]-inflate);
+                maxX=Math.max(maxX, origin[0]+size[0]+inflate); maxY=Math.max(maxY, origin[1]+size[1]+inflate); maxZ=Math.max(maxZ, origin[2]+size[2]+inflate);
+            }
+        }
+        if (!Float.isFinite(minX) || !Float.isFinite(minY) || !Float.isFinite(minZ)) return authoredScale;
+        float width=Math.max(.001f,maxX-minX), height=Math.max(.001f,maxY-minY), depth=Math.max(.001f,maxZ-minZ);
+        // Conservative player-relative envelopes: imported assets must never dwarf the player.
+        // Tight player-relative envelopes. The imported catalogue contains a few
+        // oversized source assets; keep wings behind the shoulders and all other
+        // accessories inside the silhouette instead of letting them become antlers.
+        float maxWidth=16f, maxHeight=18f, maxDepth=12f;
+        switch (type) {
+            case "hat" -> { maxWidth=14f; maxHeight=11f; maxDepth=14f; }
+            case "bodywear" -> { maxWidth=16f; maxHeight=18f; maxDepth=12f; }
+            case "pet" -> { maxWidth=12f; maxHeight=16f; maxDepth=12f; }
+            case "wings" -> { maxWidth=28f; maxHeight=24f; maxDepth=12f; }
+            default -> { }
+        }
+        float fit=Math.min(1f,Math.min(maxWidth/(width*authoredScale),Math.min(maxHeight/(height*authoredScale),maxDepth/(depth*authoredScale))));
+        return authoredScale * clamp(fit, .001f, 1f);
+    }
+
     private static float[] array3(JsonObject o,String key){
         if(!o.has(key)||!o.get(key).isJsonArray())return new float[]{0,0,0};JsonArray a=o.getAsJsonArray(key);return new float[]{a.size()>0?a.get(0).getAsFloat():0,a.size()>1?a.get(1).getAsFloat():0,a.size()>2?a.get(2).getAsFloat():0};
     }

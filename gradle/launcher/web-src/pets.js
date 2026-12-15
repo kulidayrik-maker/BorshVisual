@@ -1,0 +1,26 @@
+// Питомцы: id совпадает с числом в config/borshpet.txt (его читает мод Borsh.java).
+// grid — воксельный спрайт (. = пусто), pal — цвета букв.
+export const PETS = [
+  { id: 0, name: "Без питомца", desc: "Только ты", color: "#6b6880", grid: null, pal: {} },
+  { id: 1, name: "Огонёк", desc: "Синее пламя душ", color: "#4fc3f7",
+    grid: ["...X...", "..XXX..", ".XXYXX.", ".XYYYX.", "XXYYYXX", ".XXYXX.", "..XXX.."],
+    pal: { X: "#2aa9e0", Y: "#d9f7ff" } },
+  { id: 2, name: "Сердечко", desc: "Розовые сердечки", color: "#ff5a8a",
+    grid: [".XX.XX.", "XYXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."],
+    pal: { X: "#ff4d86", Y: "#ffc2d6" } },
+  { id: 3, name: "Нотка", desc: "Музыка вокруг", color: "#b388ff",
+    grid: ["...XXX.", "...XXXX", "...X..X", "...X...", "...X...", ".XXX...", "XXXX...", ".XX...."],
+    pal: { X: "#b388ff" } },
+  { id: 4, name: "Снежинка", desc: "Тихий снегопад", color: "#e3f2fd",
+    grid: ["...X...", ".X.X.X.", "..XYX..", "XXYYYXX", "..XYX..", ".X.X.X.", "...X..."],
+    pal: { X: "#cfe9ff", Y: "#ffffff" } },
+  { id: 5, name: "Светлячок", desc: "Тёплый огонёк", color: "#fff2a8",
+    grid: [".....", "..X..", ".XYX.", "..X..", "....."],
+    pal: { X: "#ffe56b", Y: "#ffffff" } },
+  { id: 6, name: "Вишня", desc: "Лепестки сакуры", color: "#ffb7d5",
+    grid: [".XXX.", "XYXXX", "XXXXX", ".XXX."],
+    pal: { X: "#ff9fc6", Y: "#ffe0ee" } },
+  { id: 7, name: "Борщ", desc: "Фирменный", color: "#d81b60",
+    grid: ["...G.G...", "....W....", "..WWWWW..", ".RRRRRRR.", ".RRRRRRR.", "..BBBBB..", "...BBB..."],
+    pal: { R: "#d81b60", W: "#ffffff", B: "#ece4d3", G: "#5fbf4a" } },
+];

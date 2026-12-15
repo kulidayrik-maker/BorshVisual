@@ -62,11 +62,14 @@ function buildBoneTree(geo,material,tw,th){
     const g=new THREE.Group();g.name=bone.name||"bone";const bp=pivots.get(bone.name)||new THREE.Vector3();
     const parentPivot=bone.parent?pivots.get(bone.parent)||new THREE.Vector3():new THREE.Vector3();
     g.position.copy(bp).sub(parentPivot);g.userData.bedrockPivot=bp.clone();
-    const rot=bone.rotation||[0,0,0];g.rotation.set(THREE.MathUtils.degToRad(-rot[0]),THREE.MathUtils.degToRad(-rot[1]),THREE.MathUtils.degToRad(rot[2]));
+    const rot=bone.rotation||[0,0,0];
+    // Pulse/Gecko rotates bones Z -> Y -> X. Preserve that order explicitly.
+    g.rotation.order="ZYX";
+    g.rotation.set(THREE.MathUtils.degToRad(-rot[0]),THREE.MathUtils.degToRad(-rot[1]),THREE.MathUtils.degToRad(rot[2]),"ZYX");
     if(/wing|left|right|крыл/i.test(g.name))wingNodes.push(g);
     for(const cube of bone.cubes||[]){
       const cg=new THREE.Group(),cp=convertedPivot(cube.pivot||[0,0,0]);cg.position.copy(cp).sub(bp);
-      const cr=cube.rotation||[0,0,0];cg.rotation.set(THREE.MathUtils.degToRad(-cr[0]),THREE.MathUtils.degToRad(-cr[1]),THREE.MathUtils.degToRad(cr[2]));
+      const cr=cube.rotation||[0,0,0];cg.rotation.order="ZYX";cg.rotation.set(THREE.MathUtils.degToRad(-cr[0]),THREE.MathUtils.degToRad(-cr[1]),THREE.MathUtils.degToRad(cr[2]),"ZYX");
       const geom=cubeGeometry(cube,tw,th),origin=cube.origin||[0,0,0],size=cube.size||[0,0,0];
       const center=new THREE.Vector3(-(origin[0]+size[0]/2),origin[1]+size[1]/2,origin[2]+size[2]/2);
       center.sub(cp);
@@ -85,30 +88,77 @@ function disposeModelRig(){
   root.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
   if(material)material.dispose();if(texture)texture.dispose();activeModelRig=null;
 }
+function previewFitScale(root,type,authoredScale){
+  // Preview-only safety bounds. Pulse assets include oversized wings and backpacks;
+  // keep every item inside a predictable envelope around the player.
+  // Compact player-relative envelopes: huge source wings/backpacks are scaled down,
+  // never allowed to cover the head or extend far beyond the avatar silhouette.
+  const limits={wings:[28,24,12],hat:[14,11,14],bodywear:[16,18,12],pet:[12,16,12]};
+  const limit=limits[type]||[20,20,16];
+  const box=new THREE.Box3().setFromObject(root),size=new THREE.Vector3();box.getSize(size);
+  const candidates=[1];
+  if(size.x>0.01)candidates.push(limit[0]/(size.x*authoredScale));
+  if(size.y>0.01)candidates.push(limit[1]/(size.y*authoredScale));
+  if(size.z>0.01)candidates.push(limit[2]/(size.z*authoredScale));
+  const fit=Math.max(.001,Math.min(1,...candidates));
+  return authoredScale*fit;
+}
 function setModelCosmetic(item){
-  activeModel=item||null;disposeModelRig();if(!viewer||!item||!item.model_json)return;
+  activeModel=item||null;disposeModelRig();
+  // Never layer the old pixel pet / legacy wing rig under an imported 3D model.
+  if(wingRig&&viewer){viewer.playerObject.skin.body.remove(wingRig);wingRig=null;wingIdx=-1;}
+  if(petGroup&&viewer){viewer.scene.remove(petGroup);petGroup=null;petDef=null;}
+  if(!viewer||!item||!item.model_json)return;
   const requestedItem=item;
-  const mj=item.model_json, model=mj.model||{},geo=model["minecraft:geometry"]?.[0];if(!geo)return;
-  let texture=null, material=null;
-  try{if(mj.texture){texture=new THREE.TextureLoader().load("data:image/png;base64,"+mj.texture,loaded=>{if(activeModel!==requestedItem)loaded.dispose();});texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;texture.colorSpace=THREE.SRGBColorSpace;
-      if(mj.textureAnimation?.frameCount>1){const count=Math.max(1,Number(mj.textureAnimation.frameCount)||1);texture.repeat.y=1/count;texture.offset.y=1-1/count;}}
+  const mj=item.model_json,model=mj.model||{},geo=model["minecraft:geometry"]?.[0];if(!geo)return;
+  let texture=null,material=null;
+  try{
+    if(mj.texture){
+      texture=new THREE.TextureLoader().load("data:image/png;base64,"+mj.texture,loaded=>{if(activeModel!==requestedItem)loaded.dispose();});
+      texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;texture.colorSpace=THREE.SRGBColorSpace;
+      if(mj.textureAnimation?.frameCount>1){const count=Math.max(1,Number(mj.textureAnimation.frameCount)||1);texture.repeat.y=1/count;texture.offset.y=1-1/count;}
+    }
     material=new THREE.MeshBasicMaterial({map:texture||null,color:texture?0xffffff:0xff7777,transparent:true,alphaTest:.02,side:THREE.DoubleSide,depthWrite:true});
     const root=buildBoneTree(geo,material,geo.description?.texture_width||64,geo.description?.texture_height||64);
-    root.rotation.z=Math.PI;root.rotation.y+=THREE.MathUtils.degToRad(Number(mj.yaw||0));root.rotation.x+=THREE.MathUtils.degToRad(Number(mj.pitch||0));root.rotation.z+=THREE.MathUtils.degToRad(Number(mj.roll||0));
-    const scale=Number(mj.previewScale||mj.scale||1);root.scale.setScalar(Math.max(.05,Math.min(3,scale)));
-    const pos=Number(mj.pos||1),offset= new THREE.Vector3(Number(mj.x||0)*16,Number(mj.y||0)*16+Number(mj.previewY||0)*16,Number(mj.z||0)*16);
-    if(item.type==="pet"){
-      root.scale.multiplyScalar(.72);activeModelRig={root,texture,material,pet:true,textureAnimation:mj.textureAnimation||null};viewer.scene.add(root);root.position.set(anchor.x+4,anchor.y+1,7);activeModelBorn=performance.now();
-    }else{
-      const target=pos===2?viewer.playerObject.skin.head:viewer.playerObject.skin.body;
-      root.position.copy(offset);target.add(root);activeModelRig={root,texture,material,pet:false,textureAnimation:mj.textureAnimation||null};
-    }
-  }catch(err){console.warn("Borsh 3D cosmetic preview failed",err);if(material)material.dispose();if(texture)texture.dispose();}
+    // The launcher preview is already in Three.js world coordinates. Pulse's
+    // renderer applies a Z180 inside Minecraft's flipped model matrix; those two
+    // flips cancel. Applying Z180 again here mirrored the item vertically.
+    // Pulse root rotation order is Y -> X -> Z.
+    root.rotation.order="YXZ";
+    root.rotation.set(
+      THREE.MathUtils.degToRad(Number(mj.pitch||0)),
+      THREE.MathUtils.degToRad(Number(mj.yaw||0)),
+      THREE.MathUtils.degToRad(Number(mj.roll||0)),
+      "YXZ"
+    );
+    const authored=Math.max(.05,Math.min(3,Number(mj.previewScale||mj.scale||1)));
+    root.scale.setScalar(previewFitScale(root,item.type,authored));
+    const pos=Number(mj.pos||((item.type==="hat")?2:1));
+    const mount=item.type==="hat"||pos===2?viewer.playerObject.skin.head:viewer.playerObject.skin.body;
+    // These are the same model-space offsets as Pulse: pos=2 mounts to head,
+    // everything else (wings, backpacks and pets) mounts to the torso.
+    const isBodyMount=mount===viewer.playerObject.skin.body;
+    const bodyYOffset=isBodyMount?-0.3*16:0;
+    // skinview3d's body Group is already positioned at the torso anchor.
+    // Do not add another +6px here: that pushed wings/backpacks up toward the head.
+    root.position.set(
+      Number(mj.x||0)*16,
+      Number(mj.y||0)*16+Number(mj.previewY||0)*16+bodyYOffset,
+      Number(mj.z||0)*16
+    );
+    mount.add(root);
+    activeModelRig={root,texture,material,pet:item.type==="pet",basePosition:root.position.clone(),baseYaw:root.rotation.y,textureAnimation:mj.textureAnimation||null};
+    activeModelBorn=performance.now();
+  }catch(err){
+    console.warn("Borsh 3D cosmetic preview failed",err);
+    if(material)material.dispose();if(texture)texture.dispose();
+    activeModelRig=null;
+  }
 }
 function tick(now){
   requestAnimationFrame(tick);lookTick();animateWings(wingRig,now);
   if(petGroup){const t=now/1000,age=Math.min(1,(now-petBorn)/450),pop=age<1?1+2.2*Math.pow(age-1,3)+1.2*Math.pow(age-1,2):1;petGroup.position.set(anchor.x+Math.sin(t*.9)*2.2,anchor.y+Math.sin(t*1.7)*1.6,7+Math.cos(t*.9)*3);petGroup.rotation.y=Math.sin(t*.8)*.55;petGroup.scale.setScalar(Math.max(.001,pop));}
-  if(activeModelRig?.pet){const t=now/1000;activeModelRig.root.position.set(anchor.x+4+Math.sin(t*.8)*1.1,anchor.y+Math.sin(t*1.8)*1.2,7+Math.cos(t*.8)*1.3);activeModelRig.root.rotation.y=Math.sin(t*.7)*.4;}
+  if(activeModelRig?.pet&&activeModelRig.basePosition){const t=now/1000;activeModelRig.root.position.y=activeModelRig.basePosition.y+Math.sin(t*1.8)*.35;activeModelRig.root.rotation.y=activeModelRig.baseYaw+Math.sin(t*.7)*.12;}
   if(activeModelRig?.textureAnimation&&activeModelRig.texture){const a=activeModelRig.textureAnimation,count=Math.max(1,Number(a.frameCount)||1),duration=Math.max(1,Number(a.frameTime)||5),frame=Math.floor(now/50/duration)%count;activeModelRig.texture.offset.y=1-(frame+1)/count;}
   if(activeModelRig?.root?.userData?.wingNodes?.length){const t=now/1000;activeModelRig.root.userData.wingNodes.forEach((g,i)=>{g.rotation.z+=((Math.sin(t*3+i*Math.PI)*.06)-g.rotation.z)*.025;});}
 }
@@ -118,8 +168,8 @@ const API={
   PETS,
   init(canvas,width,height){viewer=new SkinViewer({canvas,width,height,fov:32,zoom:.86,animation:ANIMS.idle()});viewer.controls.enableZoom=false;viewer.controls.enablePan=false;viewer.playerWrapper.rotation.y=-.45;viewer.autoRotateSpeed=.6;return viewer;},
   async setSkin(src,model){await viewer.loadSkin(src,{model:model||"auto-detect"});computeAnchor();if(activeModel)setModelCosmetic(activeModel);},
-  setPet(id){if(petGroup){viewer.scene.remove(petGroup);petGroup=null;}petDef=PETS.find(p=>p.id===id);if(!petDef||!petDef.grid)return;petGroup=buildPet(petDef);petBorn=performance.now();viewer.scene.add(petGroup);},
-  setWings(idx){if(!viewer)return;if(idx===wingIdx)return;const body=viewer.playerObject.skin.body;if(wingRig){body.remove(wingRig);wingRig=null;}wingIdx=idx;viewer.zoom=idx>=0?.6:.86;if(idx<0)return;wingRig=createWings(idx);body.add(wingRig);},
+  setPet(id){if(!viewer)return;if(petGroup){viewer.scene.remove(petGroup);petGroup=null;}petDef=null;if(activeModel)return;petDef=PETS.find(p=>p.id===id);if(!petDef||!petDef.grid)return;petGroup=buildPet(petDef);petBorn=performance.now();viewer.scene.add(petGroup);},
+  setWings(idx){if(!viewer)return;if(activeModel)idx=-1;if(idx===wingIdx)return;const body=viewer.playerObject.skin.body;if(wingRig){body.remove(wingRig);wingRig=null;}wingIdx=idx;viewer.zoom=idx>=0?.6:.86;if(idx<0)return;wingRig=createWings(idx);body.add(wingRig);},
   setModelCosmetic,clearModelCosmetic(){activeModel=null;disposeModelRig();},
   WING_STYLES:WING_STYLES.map(s=>s.name),model(){return viewer.playerObject.skin.modelType;},
   setAnim(name){lookOn=!name||name==="idle";viewer.animation=(ANIMS[name]||ANIMS.idle)();},setSpin(on){viewer.autoRotate=!!on;},resize(w,h){if(viewer)viewer.setSize(w,h);},

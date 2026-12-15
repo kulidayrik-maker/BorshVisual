@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "3.1.1-v25.2.0"
-MOD_BUILD_VERSION = "1.8.7-v25.2.0"  # Fabric mod build shipped with this launcher
+APP_VERSION = "3.1.3-v25.2.3"
+MOD_BUILD_VERSION = "1.8.10-v25.2.3"  # Fabric mod build shipped with this launcher
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -119,7 +119,7 @@ def find_mod_jar():
 
 
 class Config(dict):
-    DEFAULTS = {"nick": "", "pet": 0, "cosmetic": 0, "model_cosmetic": 0, "model_slots": {}, "kill_effect": "", "ram": 0, "playtime": 0, "skin_model": "auto-detect",
+    DEFAULTS = {"nick": "", "pet": 0, "cosmetic": 0, "model_cosmetic": 0, "kill_effect": "", "ram": 0, "playtime": 0, "skin_model": "auto-detect",
                 "premium_name": "", "premium_uuid": "", "profiles": [],
                 "auth_mode": "offline", "microsoft_name": "", "microsoft_uuid": "",
                 "microsoft_refresh_token_enc": "", "microsoft_client_id": os.getenv("BORSH_MS_CLIENT_ID", ""),
@@ -140,9 +140,13 @@ class Config(dict):
         except (TypeError, ValueError): self["cosmetic"] = 0
         try: self["model_cosmetic"] = max(0, min(9999, int(self.get("model_cosmetic", 0))))
         except (TypeError, ValueError): self["model_cosmetic"] = 0
-        slots = self.get("model_slots")
-        self["model_slots"] = {k: int(v) for k, v in (slots.items() if isinstance(slots, dict) else [])
-                               if k in ("pet", "wings", "hat", "bodywear", "cape") and str(v).isdigit() and int(v) > 0}
+        # Migrate legacy profiles that accidentally persisted more than one wearable.
+        # Imported 3D model has priority; otherwise keep one legacy slot (effect before pet).
+        if self["model_cosmetic"] > 0:
+            self["pet"] = 0
+            self["cosmetic"] = 0
+        elif self["cosmetic"] > 0:
+            self["pet"] = 0
         self["kill_effect"] = "SHAHED" if str(self.get("kill_effect", "")).upper() == "SHAHED" else ""
         if not self["ram"]:
             self["ram"] = 4 if total_ram_gb() >= 8 else 2
@@ -716,7 +720,7 @@ class Api:
     def init(self):
         c, mc = self.cfg, self._mc()
         st = self.status()
-        return {"version": APP_VERSION, "nick": self._current_name(), "pet": c["pet"], "cosmetic": c.get("cosmetic", 0), "model_cosmetic": c.get("model_cosmetic", 0), "model_slots": c.get("model_slots", {}), "kill_effect": c.get("kill_effect", ""), "ram": c["ram"], "playtime": c["playtime"],
+        return {"version": APP_VERSION, "nick": self._current_name(), "pet": c["pet"], "cosmetic": c.get("cosmetic", 0), "model_cosmetic": c.get("model_cosmetic", 0), "kill_effect": c.get("kill_effect", ""), "ram": c["ram"], "playtime": c["playtime"],
                 "skin": data_url(self._skin_bytes()), "model": c["skin_model"],
                 "mc_dir": str(mc), "inst_dir": str(self._inst()), "mc_found": mc.exists(),
                 "mc_version": MC, "fabric_version": LOADER, "fabric_api": FABRIC_API,
@@ -920,62 +924,98 @@ class Api:
         return self.profiles()
 
     def set_pet(self, i):
-        self.cfg["pet"] = max(0, min(7, int(i))); self.cfg.save(); return True
+        i = max(0, min(7, int(i)))
+        if i > 0:
+            self.cfg["model_cosmetic"] = 0
+            self.cfg["cosmetic"] = 0
+            try:
+                cfg_dir = self._inst() / "config"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                (cfg_dir / "borshvisual-model-cosmetic.json").unlink(missing_ok=True)
+                (cfg_dir / "borshcosmetic.txt").write_text("0", encoding="utf-8")
+                (cfg_dir / "borshpet.txt").write_text(str(i), encoding="utf-8")
+            except OSError as e:
+                log("legacy pet slot sync warning", e)
+        else:
+            try:
+                (self._inst() / "config" / "borshpet.txt").write_text("0", encoding="utf-8")
+            except OSError as e:
+                log("pet slot sync warning", e)
+        self.cfg["pet"] = i
+        self.cfg.save()
+        return True
 
     def set_cosmetic(self, i):
-        self.cfg["cosmetic"] = max(0, min(5, int(i))); self.cfg.save(); return True
-
-    MODEL_SLOTS = ("pet", "wings", "hat", "bodywear", "cape")
-
-    def _model_catalog(self):
-        if getattr(self, "_mcat", None) is None:
-            data = json.loads((WEB / "assets" / "cosmetics" / "pulse-model-catalog.json").read_text(encoding="utf-8"))
-            self._mcat = {int(x["id"]): x for x in data.get("items", [])}
-        return self._mcat
-
-    def _write_model_slots(self):
-        """Пишет выбор аксессуаров (слот -> номер) в config выбранной установки. Сами модели лежат внутри мода."""
-        slots = {k: int(v) for k, v in (self.cfg.get("model_slots") or {}).items() if k in self.MODEL_SLOTS and int(v) > 0}
-        if not slots and int(self.cfg.get("model_cosmetic", 0) or 0):   # перенос со старой версии (один предмет)
-            item = self._model_catalog().get(int(self.cfg["model_cosmetic"]))
-            if item and item.get("type") in self.MODEL_SLOTS:
-                slots[item["type"]] = int(item["id"]); self.cfg["model_slots"] = dict(slots); self.cfg["model_cosmetic"] = 0; self.cfg.save()
-        cfg_dir = self._inst() / "config"
-        cfg_dir.mkdir(parents=True, exist_ok=True)
-        (cfg_dir / "borshvisual-model-cosmetic.json").unlink(missing_ok=True)
-        target = cfg_dir / "borshvisual-model-cosmetics.json"
-        if not slots:
-            target.unlink(missing_ok=True)
-            return target
-        tmp = target.with_suffix(".tmp")
-        tmp.write_text(json.dumps(slots, separators=(",", ":")), encoding="utf-8")
-        os.replace(tmp, target)
-        return target
+        i = max(0, min(5, int(i)))
+        if i > 0:
+            self.cfg["model_cosmetic"] = 0
+            self.cfg["pet"] = 0
+            try:
+                cfg_dir = self._inst() / "config"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                (cfg_dir / "borshvisual-model-cosmetic.json").unlink(missing_ok=True)
+                (cfg_dir / "borshpet.txt").write_text("0", encoding="utf-8")
+                (cfg_dir / "borshcosmetic.txt").write_text(str(i), encoding="utf-8")
+            except OSError as e:
+                log("legacy cosmetic slot sync warning", e)
+        else:
+            try:
+                (self._inst() / "config" / "borshcosmetic.txt").write_text("0", encoding="utf-8")
+            except OSError as e:
+                log("cosmetic slot sync warning", e)
+        self.cfg["cosmetic"] = i
+        self.cfg.save()
+        return True
 
     def set_model_cosmetic(self, cosmetic_id):
-        """Надеть/снять 3D-аксессуар. Слоты независимы: питомец, крылья, головной убор, рюкзак и плащ можно носить вместе."""
+        """Equip exactly one imported 3D cosmetic; a new item replaces the previous one."""
         try:
-            cid = int(cosmetic_id)
-            slots = dict(self.cfg.get("model_slots") or {})
-            equipped = False
-            if cid <= 0:
-                slots = {}
-            else:
-                item = self._model_catalog().get(cid)
-                if not item or item.get("type") not in self.MODEL_SLOTS:
-                    return {"ok": False, "error": "Аксессуар не найден в каталоге лаунчера."}
-                slot = item["type"]
-                if slots.get(slot) == cid: slots.pop(slot)      # повторный клик снимает
-                else: slots[slot] = cid; equipped = True
-            self.cfg["model_slots"] = slots
-            self.cfg["model_cosmetic"] = 0
+            cosmetic_id = max(0, min(9999, int(cosmetic_id)))
+            cfg_dir = self._inst() / "config"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            target = cfg_dir / "borshvisual-model-cosmetic.json"
+            if cosmetic_id == 0:
+                self.cfg["model_cosmetic"] = 0
+                self.cfg["pet"] = 0
+                self.cfg["cosmetic"] = 0
+                target.unlink(missing_ok=True)
+                try:
+                    (cfg_dir / "borshpet.txt").write_text("0", encoding="utf-8")
+                    (cfg_dir / "borshcosmetic.txt").write_text("0", encoding="utf-8")
+                except OSError as write_error:
+                    log("wearable clear sync warning", write_error)
+                if not self.cfg.save():
+                    return {"ok": False, "error": "Не удалось сохранить снятие косметики."}
+                log("3D model cosmetic cleared")
+                return {"ok": True, "id": 0, "cleared": True}
+
+            catalog_file = WEB / "assets" / "cosmetics" / "pulse-model-catalog.json"
+            catalog = json.loads(catalog_file.read_text(encoding="utf-8"))
+            item = next((x for x in catalog.get("items", []) if int(x.get("id", -1)) == cosmetic_id), None)
+            if not item or not isinstance(item.get("model_json"), dict):
+                return {"ok": False, "error": "3D-модель не найдена в каталоге лаунчера."}
+            payload = {"id": cosmetic_id, "type": item.get("type", ""), "name": item.get("name", ""), "model_json": item["model_json"]}
+            tmp = target.with_suffix(target.suffix + ".tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, target)
+
+            # The imported 3D item is the only equipped cosmetic. Clear legacy pet/effect
+            # selections so they cannot stack into extra antlers, wings or floating pets.
+            self.cfg["model_cosmetic"] = cosmetic_id
+            self.cfg["pet"] = 0
+            self.cfg["cosmetic"] = 0
+            try:
+                (cfg_dir / "borshpet.txt").write_text("0", encoding="utf-8")
+                (cfg_dir / "borshcosmetic.txt").write_text("0", encoding="utf-8")
+            except OSError as write_error:
+                log("legacy cosmetic reset warning", write_error)
             if not self.cfg.save():
-                return {"ok": False, "error": "Не удалось сохранить выбор аксессуаров."}
-            path = self._write_model_slots()
-            log("3D accessories", slots)
-            return {"ok": True, "id": cid, "equipped": equipped, "slots": slots, "path": str(path)}
+                target.unlink(missing_ok=True)
+                return {"ok": False, "error": "Не удалось сохранить выбор косметики в лаунчере."}
+            log("single 3D model cosmetic selected", cosmetic_id, item.get("name", ""))
+            return {"ok": True, "id": cosmetic_id, "name": item.get("name", ""), "path": str(target), "replaced_previous": True}
         except Exception as e:
-            log("3D accessory selection failed", e)
+            log("3D model cosmetic selection failed", e)
             return {"ok": False, "error": str(e)}
 
     def set_kill_effect(self, effect):
@@ -1248,7 +1288,13 @@ class Api:
             # 5) настройки для мода (питомец и косметика) и русский язык по умолчанию
             (inst / "config" / "borshpet.txt").write_text(str(self.cfg["pet"]), encoding="utf-8")
             (inst / "config" / "borshcosmetic.txt").write_text(str(max(0, min(5, int(self.cfg.get("cosmetic", 0))))), encoding="utf-8")
-            self._write_model_slots()
+            selected_model = int(self.cfg.get("model_cosmetic", 0) or 0)
+            if selected_model:
+                model_result = self.set_model_cosmetic(selected_model)
+                if not model_result.get("ok"):
+                    raise RuntimeError("Не удалось применить 3D-косметику: " + model_result.get("error", "unknown error"))
+            else:
+                (inst / "config" / "borshvisual-model-cosmetic.json").unlink(missing_ok=True)
             (inst / "config" / "borshkillfx.txt").write_text(str(self.cfg.get("kill_effect", "")), encoding="utf-8")
             (inst / "config" / "borsh-discord-app.txt").write_text(str(self.cfg.get("discord_app_id", "")).strip(), encoding="utf-8")
             if not (inst / "options.txt").exists():

@@ -1,0 +1,28 @@
+build/
+.gradle/
+*.mrpack
+__pycache__/
+launcher/web-src/node_modules/
+launcher/mod/*.jar
+dist/
+funpay-delivery-items.txt
+auth_server/data/
+*.sqlite3
+*.db
+*.tmp
+*.pending
+
+# Local FunPay key batches: NEVER commit plaintext activation keys
+funpay-delivery-items*.txt
+funpay-delivery-items*.tmp
+
+# Local secrets / Cloudflare development secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+wrangler.local.toml
+
+# Local compiler diagnostics
+*.args

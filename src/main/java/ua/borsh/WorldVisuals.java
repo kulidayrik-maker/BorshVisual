@@ -47,8 +47,12 @@ public final class WorldVisuals {
         int segments = Config.ON[34] ? 28 : 56;
         matrices.push();
         matrices.translate(-camera.x, -camera.y, -camera.z);
-        // 3D-аксессуары из каталога Pulse: мои (от третьего лица) и друзей с Borsh Visual.
-        ModelCosmetics.renderAll(mc, matrices, provider, thirdPerson);
+        // Selected 3D accessory from the launcher catalogue (local player, third person only).
+        ModelCosmetics.render(mc, matrices, provider, player, thirdPerson);
+        // A selected catalogue item is the only wearable slot: do not stack the legacy
+        // procedural hat, wings, cape or head halo on top of it.
+        boolean importedCosmeticEquipped = ModelCosmetics.isEquipped();
+        boolean wearableSlotOccupied = importedCosmeticEquipped || Borsh.pet > 0 || Borsh.cosmetic > 0;
         MatrixStack.Entry entry = matrices.peek();
         VertexConsumer lines = provider.getBuffer(RenderLayer.getLines());
 
@@ -56,18 +60,18 @@ public final class WorldVisuals {
             var an = Emotes.animOf(pl);
             if (an != null && an.type() == 100 && (pl != player || thirdPerson)) drawGuitar(lines, entry, pl, an.weight());
         }
-        if (thirdPerson && Config.ON[8]) drawChinaHat(lines, entry, player.getX(), player.getY()+player.getHeight()+.12,
+        if (thirdPerson && !wearableSlotOccupied && Config.ON[8]) drawChinaHat(lines, entry, player.getX(), player.getY()+player.getHeight()+.12,
             player.getZ(), player.age, Config.color(8), segments, Config.VAL[8]);
-        if (thirdPerson && Cosmetics.wingsEnabled) drawWings(lines, entry, player.getX(), player.getY(), player.getZ(),
+        if (thirdPerson && !wearableSlotOccupied && Cosmetics.wingsEnabled) drawWings(lines, entry, player.getX(), player.getY(), player.getZ(),
             player.getYaw(), player.age, Cosmetics.wings, Config.ON[34]);
-        if (thirdPerson && Config.ON[75]) drawCape(lines, entry, player.getX(), player.getY(), player.getZ(), player.getYaw(), player.age, Config.color(75));
-        if (thirdPerson && Config.ON[58]) drawHeadHalo(lines, entry, player.getX(), player.getY()+player.getHeight()+.28,
+        if (thirdPerson && !wearableSlotOccupied && Config.ON[75]) drawCape(lines, entry, player.getX(), player.getY(), player.getZ(), player.getYaw(), player.age, Config.color(75));
+        if (thirdPerson && !wearableSlotOccupied && Config.ON[58]) drawHeadHalo(lines, entry, player.getX(), player.getY()+player.getHeight()+.28,
             player.getZ(), player.age, Config.color(58), segments);
-        if (Config.ON[41]) drawOrbit(lines, entry, player.getX(), player.getY()+.9, player.getZ(), player.age,
+        if (!wearableSlotOccupied && Config.ON[41]) drawOrbit(lines, entry, player.getX(), player.getY()+.9, player.getZ(), player.age,
             Config.color(41), segments, .72);
-        if (Config.ON[70]) drawHalo(lines, entry, player.getX(), player.getY(), player.getZ(), player.age,
+        if (!wearableSlotOccupied && Config.ON[70]) drawHalo(lines, entry, player.getX(), player.getY(), player.getZ(), player.age,
             Config.color(70), segments, .55 + Config.VAL[70]*.7);
-        if (Config.ON[71]) drawOrbit(lines, entry, player.getX(), player.getY()+.9, player.getZ(), player.age,
+        if (!wearableSlotOccupied && Config.ON[71]) drawOrbit(lines, entry, player.getX(), player.getY()+.9, player.getZ(), player.age,
             Config.color(71), segments, .42 + Config.VAL[71] * .72);
         float pt = mc.getRenderTickCounter().getTickDelta(true);
         if (Config.ON[82]) { var tg = Modules.espTarget(); if (tg != null) drawTargetEsp(lines, entry, tg, pt, segments); }

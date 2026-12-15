@@ -1,0 +1,13 @@
+{
+  "name": "borsh-launcher-web",
+  "private": true,
+  "scripts": {
+    "skin": "python3 make_default_skin.py",
+    "build": "esbuild viewer.src.js --bundle --minify --format=iife --target=chrome110 --outfile=../web/viewer.js"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "skinview3d": "^3.4.2",
+    "three": "0.156.1"
+  }
+}

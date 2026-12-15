@@ -264,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
                     payload = data.get("presence")
                     if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", player_uuid) or not isinstance(payload, dict): return self.reply(400, {"ok": False, "error": "Invalid presence payload"})
                     safe = {}
-                    allowed = {"mc","n","p","c","a","w","ae","we","hat","headHalo","halo","orbit","e","t","f","party","q","qt","gx","gy","gz","gf","gi","gt","gd","cape","pc","pr","md","mx","my","mz","mt","ph","pt"}
+                    allowed = {"n","p","c","a","w","ae","we","hat","headHalo","halo","orbit","e","t","f","party","q","qt","gx","gy","gz","gf","gi","gt","gd","cape","pc","pr","md","mx","my","mz","mt","ph","pt"}
                     for k,v in payload.items():
                         if k in allowed and isinstance(v,(str,int,float,bool,list,dict)):
                             safe[k] = v
