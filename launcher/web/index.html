@@ -9,7 +9,7 @@
 <body>
 <div class="boot-splash" id="bootSplash" aria-label="Borsh Visual">
   <div class="boot-orbit orbit-a"></div><div class="boot-orbit orbit-b"></div>
-  <div class="boot-mark"><span>B</span><i>V</i></div>
+  <img class="boot-emblem" src="emblem.png" alt="BV">
   <div class="boot-word">BORSH <b>VISUAL</b></div>
   <div class="boot-caption">CUSTOM MINECRAFT EXPERIENCE</div>
   <div class="boot-progress"><span></span></div>
@@ -19,7 +19,7 @@
 
   <header class="titlebar">
     <div class="brand pywebview-drag-region">
-      <span class="logo"><i data-i="logo"></i></span>
+      <img class="logo-emblem" src="emblem.png" alt="BV">
       <b>Borsh Launcher</b><span class="ver" id="ver">2.1.1</span>
     </div>
     <div class="drag pywebview-drag-region"></div>
@@ -51,7 +51,7 @@
     <!-- ── сцена со скином ── -->
     <section class="stagecol">
       <div class="stage" id="stage">
-        <div class="stage-brand"><span class="stage-mark">BV</span><span><b>BORSH VISUAL</b><small>YOUR GAME. YOUR STYLE.</small></span></div>
+        <div class="stage-brand"><img class="stage-mark" src="emblem.png" alt="BV"><span><b>BORSH VISUAL</b><small>YOUR GAME. YOUR STYLE.</small></span></div>
         <div class="stage-status"><i></i> CLIENT READY</div>
         <div class="rays"></div>
         <div class="floor"></div>
@@ -72,13 +72,14 @@
       </div>
 
       <div class="cards" id="cards">
-        <div class="cards-title"><i data-i="cube"></i>Сборка</div>
+        <div class="cards-title"><i data-i="cube"></i>Компоненты сборки</div>
         <div class="cardrow" id="cardRow"></div>
       </div>
     </section>
 
     <!-- ── правая панель ── -->
     <aside class="panel">
+      <div class="home-friends" id="homeFriends"><div class="hf-head"><i data-i="users"></i><b>Друзья</b><em id="hfCount">0</em></div><div class="hf-list" id="hfList"></div><button class="hf-open" id="hfOpen">Найти друзей <span>→</span></button></div>
       <div class="pane" id="pane-pets">
         <div class="panel-head"><i data-i="paw"></i><span>Питомцы</span><em id="petCurrent">нет</em></div>
         <div class="petlist" id="petList"></div>
@@ -173,8 +174,8 @@
         <div class="catalog-grid-wrap"><div class="catalog-grid" id="catalogGrid"></div></div>
         <aside class="catalog-preview">
           <div class="catalog-preview-heading"><span>Предпросмотр косметики</span><small id="catalogPreviewNick">Player</small></div>
-          <div class="catalog-player-stage" id="catalogPreviewModel"><span class="preview-kicker">3D PREVIEW</span></div>
-          <div class="catalog-preview-detail"><span class="preview-label">ВЫБРАННЫЙ ПРЕДМЕТ</span><h3 id="catalogSelectedName">Без эффекта</h3><p id="catalogSelectedDesc">Обычный внешний вид</p><div class="preview-state"><span class="state-dot"></span><span id="catalogSelectedState">Выбрано</span></div></div>
+          <div class="catalog-player-stage" id="catalogPreviewModel"><span class="preview-kicker">3D PREVIEW</span><span class="tryon-pill" id="tryonPill" hidden></span></div>
+          <div class="catalog-preview-detail"><span class="preview-label">ВЫБРАННЫЙ ПРЕДМЕТ</span><h3 id="catalogSelectedName">Без эффекта</h3><p id="catalogSelectedDesc">Обычный внешний вид</p><div class="wing-styles" id="wingStyles" hidden></div><div class="preview-state"><span class="state-dot"></span><span id="catalogSelectedState">Выбрано</span></div></div>
           <button class="btn primary full" id="catalogApply">Надеть</button>
           <small class="catalog-preview-note">Косметика применяется к твоему персонажу в Minecraft с Borsh Visual.</small>
         </aside>
@@ -233,7 +234,7 @@
       </div>
       <section class="instance-group"><div class="instance-section-title"><b>Borsh Visual</b><span>Основная сборка</span></div>
         <div class="instance-grid" id="instanceGrid">
-          <article class="instance-card current"><div class="instance-card-top"><span class="instance-logo">BV</span><button class="dots-btn" id="instanceMore" title="Действия">•••</button></div><h3>Borsh Visual 1.21.4</h3><div class="instance-tags"><span>Fabric 1.21.4</span><span>Borsh Visual</span></div><div class="instance-stats"><span>◷ <b id="instancePlaytime">0ч 0м</b></span><span>▦ <b id="instanceModsCount">3</b> модов</span></div><button class="btn primary full" id="instancePlay">▶ Играть</button></article>
+          <article class="instance-card current"><div class="instance-card-top"><img class="instance-logo bv-emblem" src="emblem.png" alt="BV"><button class="dots-btn" id="instanceMore" title="Действия">•••</button></div><h3>Borsh Visual 1.21.4</h3><div class="instance-tags"><span>Fabric 1.21.4</span><span>Borsh Visual</span></div><div class="instance-stats"><span>◷ <b id="instancePlaytime">0ч 0м</b></span><span>▦ <b id="instanceModsCount">3</b> модов</span></div><button class="btn primary full" id="instancePlay">▶ Играть</button></article>
         </div>
       </section>
       <section class="instance-group"><div class="instance-section-title"><b>Мои сборки</b><span>Пользовательские профили</span></div>
@@ -267,7 +268,7 @@
 <div class="account-gate" id="accountGate" hidden>
   <div class="account-gate-card">
     <button class="gate-close" id="gateClose" type="button" aria-label="Закрыть">×</button>
-    <div class="gate-brand"><span class="gate-logo">BV</span><span><b>BORSH VISUAL</b><small>YOUR ACCOUNT · YOUR GAME</small></span></div>
+    <div class="gate-brand"><img class="gate-logo" src="emblem.png" alt="BV"><span><b>BORSH VISUAL</b><small>YOUR ACCOUNT · YOUR GAME</small></span></div>
     <div class="gate-heading"><span class="eyebrow">BORSH ACCOUNT</span><h1>Войти в аккаунт</h1><p>Войди, чтобы запустить игру и синхронизировать друзей и косметику.</p></div>
     <label class="gate-label" for="gateAccountName">Логин</label>
     <input class="gate-input" id="gateAccountName" type="text" placeholder="Твой логин Borsh" maxlength="16" autocomplete="username">

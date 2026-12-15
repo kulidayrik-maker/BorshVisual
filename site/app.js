@@ -106,3 +106,14 @@
   if (token) refreshMe().catch(() => { saveToken(''); panel.classList.remove('hidden'); dashboard.classList.add('hidden'); });
   showTab('login');
 })();
+
+
+// ── интерактив витрины и появление блоков при прокрутке ──
+document.querySelectorAll('.sc-row').forEach(r => r.addEventListener('click', () => r.classList.toggle('on')));
+(function () {
+  const items = document.querySelectorAll('.feature-card,.showcase-stage,.buy-card,.account-panel,.faq-list details,.cta');
+  if (!('IntersectionObserver' in window)) return;
+  items.forEach((el, i) => { el.classList.add('reveal'); el.style.setProperty('--d', (i % 3) * 80 + 'ms'); });
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.12 });
+  items.forEach(el => io.observe(el));
+})();

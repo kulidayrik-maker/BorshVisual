@@ -33,7 +33,7 @@ const ANIMS = [["idle", "Стойка"], ["walk", "Ходьба"], ["run", "Бе
 const COSMETICS = [
   { id: 0, icon: "○", asset: "assets/cosmetics/none.svg", name: "Без эффекта", desc: "Обычный внешний вид" },
   { id: 1, icon: "◉", asset: "assets/cosmetics/halo.svg", name: "Гало", desc: "Светящееся кольцо над головой" },
-  { id: 2, icon: "✧", asset: "assets/cosmetics/wings.svg", name: "Крылья", desc: "Две светящиеся дуги за спиной" },
+  { id: 2, icon: "✧", asset: "assets/cosmetics/wings.svg", name: "Крылья", desc: "3D-крылья за спиной, три стиля" },
   { id: 3, icon: "♨", asset: "assets/cosmetics/aura.svg", name: "Аура", desc: "Мягкое пламя вокруг персонажа" },
   { id: 4, icon: "♥", asset: "assets/cosmetics/hearts.svg", name: "Сердца", desc: "Летающие сердечки" },
   { id: 5, icon: "⚡", asset: "assets/cosmetics/sparks.svg", name: "Искры", desc: "Электрические вспышки" },
@@ -219,6 +219,7 @@ function setView(v) {
   if (v === "friends") refreshFriends();
   if (v === "cosmetics") { renderCosmetics(); renderCatalog(); }
   if (v === "killfx") renderKillEffects();
+  syncWings();
   if (v === "accounts") renderProfile();
   if (v === "mods") renderMods();
   if (v === "instances") renderInstances();
@@ -230,6 +231,19 @@ function escapeHtml(value) {
 }
 
 
+let wingStyle = 0;
+function syncWings() {
+  if (!window.BorshViewer || !BorshViewer.setWings) return;
+  const inCatalog = $("#app").dataset.view === "cosmetics";
+  BorshViewer.setWings((inCatalog ? catalogSelected === 2 : S.cosmetic === 2) ? wingStyle : -1);
+  const pill = $("#tryonPill");
+  if (pill) { const it = COSMETICS.find(x => x.id === catalogSelected); const show = inCatalog && it && it.id !== 0 && it.id !== S.cosmetic; pill.hidden = !show; if (show) pill.textContent = "Примерка: " + it.name; }
+  const ws = $("#wingStyles");
+  if (ws) {
+    ws.hidden = !(inCatalog && catalogSelected === 2);
+    if (!ws.hidden) { ws.innerHTML = BorshViewer.WING_STYLES.map((n, i) => `<button class="wing-chip${i === wingStyle ? " on" : ""}" data-w="${i}">${n}</button>`).join(""); $$(".wing-chip", ws).forEach(b => b.onclick = () => { wingStyle = +b.dataset.w; BorshViewer.setWings(-1); syncWings(); }); }
+  }
+}
 let catalogFilter = "all", modFilter = "all", catalogSelected = 0;
 function renderCatalog() {
   const grid = $("#catalogGrid"); if (!grid) return;
@@ -250,6 +264,7 @@ function updateCatalogPreview() {
   $("#catalogSelectedState").textContent=item.id===S.cosmetic?"Уже активно":"Готово к применению";
   $("#catalogApply").textContent=item.id===S.cosmetic?"Уже применено":"Применить косметику";
   $("#catalogApply").disabled=item.id===S.cosmetic;
+  syncWings();
   $("#catalogApply").onclick=async()=>{S.cosmetic=item.id;await api.set_cosmetic(item.id);renderCosmetics();renderCatalog();toast("Косметика применена",item.name);};
 }
 async function renderProfile() {
@@ -368,7 +383,14 @@ function sendAssistant(){
   $("#assistantInput").value="";
 }
 
+function renderHomeFriends() {
+  const l = $("#hfList"); if (!l) return;
+  $("#hfCount").textContent = friends.length + " в списке";
+  l.innerHTML = friends.length ? friends.slice(0, 3).map(n => `<div class="hf-row"><span>${escapeHtml(n.charAt(0).toUpperCase())}</span><b>${escapeHtml(n)}</b></div>`).join("") : `<div class="hf-empty">Здесь появятся твои друзья из Borsh</div>`;
+  const o = $("#hfOpen"); if (o) o.onclick = () => setView("friends");
+}
 function renderFriends() {
+  renderHomeFriends();
   const list = $("#friendList");
   const count = friends.length;
   $("#friendCount").textContent = `${count} ${count === 1 ? "друг" : count >= 2 && count <= 4 ? "друга" : "друзей"}`;
@@ -519,7 +541,7 @@ async function start(a) {
   BorshViewer.setPet(S.pet);
   new ResizeObserver(fitCanvas).observe($("#stage")); fitCanvas();
 
-  renderAccount(); renderPets(); renderCosmetics(); renderKillEffects(); renderCards(); renderCatalog(); renderProfile();
+  renderAccount(); renderPets(); renderHomeFriends(); try{refreshFriends()}catch(e){} renderCosmetics(); renderKillEffects(); renderCards(); renderCatalog(); renderProfile();
 
   $("#animChips").innerHTML = ANIMS.map(([k, n], i) => `<button class="achip${i ? "" : " sel"}" data-a="${k}">${n}</button>`).join("");
   $$("#animChips .achip").forEach(b => b.onclick = () => {

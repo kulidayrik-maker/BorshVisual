@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { SkinViewer, IdleAnimation, WalkingAnimation, RunningAnimation, WaveAnimation, FlyingAnimation, CrouchAnimation } from "skinview3d";
 import { PETS } from "./pets.js";
+import { createWings, animateWings, WING_STYLES } from "./wings.js";
 
 const ANIMS = {
   idle: () => new IdleAnimation(),
@@ -11,6 +12,7 @@ const ANIMS = {
   crouch: () => new CrouchAnimation(),
 };
 
+let wingRig = null, wingIdx = -1;
 let viewer = null, petGroup = null, petDef = null, petBorn = 0, anchor = { x: 14, y: 22 };
 const geoms = new Map(), mats = new Map();
 const VOX = 1.1;
@@ -53,8 +55,9 @@ addEventListener("pointermove", e => {
 function lookTick() {
   if (!viewer || !lookOn || viewer.autoRotate) return;
   const head = viewer.playerObject.skin.head, w = viewer.playerWrapper;
-  w.rotation.y += ((-0.45 + look.nx * 0.3) - w.rotation.y) * 0.08;
-  const yaw = clampN(look.nx * 0.95 - (w.rotation.y + 0.45) * 0.6, -1.05, 1.05), pitch = clampN(look.ny * 0.6, -0.55, 0.6);
+  const base = wingRig ? Math.PI + 0.42 : -0.45;
+  w.rotation.y += ((base + look.nx * 0.3) - w.rotation.y) * 0.08;
+  const yaw = wingRig ? 0 : clampN(look.nx * 0.95 - (w.rotation.y + 0.45) * 0.6, -1.05, 1.05), pitch = clampN(look.ny * 0.6, -0.55, 0.6);
   head.rotation.y += (yaw - head.rotation.y) * 0.16;
   head.rotation.x += (pitch - head.rotation.x) * 0.16;
 }
@@ -62,6 +65,7 @@ function lookTick() {
 function tick(now) {
   requestAnimationFrame(tick);
   lookTick();
+  animateWings(wingRig, now);
   if (!viewer || !petGroup) return;
   const t = now / 1000;
   const age = Math.min(1, (now - petBorn) / 450);
@@ -94,6 +98,18 @@ const API = {
     petBorn = performance.now();
     viewer.scene.add(petGroup);
   },
+  setWings(idx) {
+    if (!viewer) return;
+    if (idx === wingIdx) return;
+    const body = viewer.playerObject.skin.body;
+    if (wingRig) { body.remove(wingRig); wingRig = null; }
+    wingIdx = idx;
+    viewer.zoom = idx >= 0 ? 0.6 : 0.86;
+    if (idx < 0) return;
+    wingRig = createWings(idx);
+    body.add(wingRig);
+  },
+  WING_STYLES: WING_STYLES.map(s => s.name),
   model() { return viewer.playerObject.skin.modelType; },
   setAnim(name) { lookOn = !name || name === "idle"; viewer.animation = (ANIMS[name] || ANIMS.idle)(); },
   setSpin(on) { viewer.autoRotate = !!on; },

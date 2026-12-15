@@ -1025,3 +1025,55 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .gate-connection .btn{height:36px;font-size:10px}
 .gate-connection small{display:block;color:#86787a;font-size:9px;line-height:1.45;margin-top:8px}
 .gate-foot{margin-top:15px;font-size:9px;line-height:1.6}
+
+/* ── Borsh Visual emblem (crown + halo) replaces the "BV" text marks ── */
+img.stage-mark,img.gate-logo,img.instance-logo.bv-emblem{display:block;object-fit:contain;background:none!important;border-radius:0!important;box-shadow:none!important;padding:0;filter:drop-shadow(0 3px 10px #ef515966)}
+img.stage-mark{width:42px;height:42px}
+img.gate-logo{width:54px;height:54px}
+img.instance-logo.bv-emblem{width:42px;height:42px}
+
+/* ── Wings try-on ── */
+.tryon-pill{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:3;padding:5px 11px;border-radius:999px;background:#2a1214cc;border:1px solid #ff4b5a66;color:#ffd9dc;font-size:10px;font-weight:600;letter-spacing:.3px;backdrop-filter:blur(6px);white-space:nowrap;animation:tryIn .25s ease-out}
+@keyframes tryIn{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
+.wing-styles{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.wing-chip{padding:5px 10px;border-radius:8px;border:1px solid #3a2a2b;background:#241a1b;color:#c9b6b7;font-size:10px;cursor:pointer;transition:.15s}
+.wing-chip:hover{border-color:#ff5b68;color:#fff}
+.wing-chip.on{background:linear-gradient(145deg,#ff4b5a,#c91f2d);border-color:transparent;color:#fff;box-shadow:0 4px 14px #ff3b4a44}
+.catalog-player-stage{position:relative}
+
+/* ══ Pulse-like polish: floating rounded panels, icon rail, glowing stage ══ */
+.logo-emblem{width:30px;height:30px;object-fit:contain;filter:drop-shadow(0 2px 8px #ff4b5a66)}
+.ver{border-radius:999px!important;padding:2px 9px!important;background:rgba(255,255,255,.04)!important;border:1px solid var(--line)!important;color:#a99fa0!important}
+.side{margin:8px 0 12px 12px;padding:10px 7px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.022);align-items:center}
+.nav{width:42px;height:42px;display:grid;place-items:center;color:#9c9093}
+.nav:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav.active{background:linear-gradient(145deg,#f0414d,#c91f2d)!important;color:#fff!important;box-shadow:0 8px 22px -6px #e3293699}
+.chip{padding:6px 11px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.account{border-radius:12px;padding:3px 12px 3px 4px}
+.stage{border-radius:20px;border:1px solid var(--line);background:radial-gradient(520px 420px at 50% 55%,rgba(227,41,54,.22),transparent 70%),rgba(22,13,14,.55);overflow:hidden}
+.rays{opacity:.9}
+.nametag{border-radius:14px;background:rgba(18,10,11,.7);font-weight:700;letter-spacing:.3px}
+.play{min-width:230px;height:54px;border-radius:15px;font-size:15px;font-weight:700;transition:transform .18s,box-shadow .18s}
+.play:hover{transform:translateY(-2px);box-shadow:0 16px 38px -8px rgba(227,41,54,.7),inset 0 1px 0 rgba(255,255,255,.25)}
+.sq{width:54px;height:54px;border:1px solid var(--line);background:rgba(255,255,255,.04)}.sq:hover{background:rgba(255,255,255,.09)}
+.app[data-view=home] .cards{display:block;margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.025)}
+.cards-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:650;color:#d9ced0;margin-bottom:8px}
+.panel{border:1px solid var(--line);border-radius:20px;background:rgba(255,255,255,.022)}
+.panel-head{font-weight:650}
+.pet{border-radius:13px;transition:transform .15s,border-color .15s}.pet:hover{transform:translateY(-1px);border-color:#ff4b5a55}
+.cosmetic-card{border-radius:16px;transition:transform .2s,border-color .2s,box-shadow .2s}
+.cosmetic-card:hover{transform:translateY(-3px);border-color:#ff4b5a66;box-shadow:0 16px 40px -16px #e3293688}
+.cosmetic-card.focused{border-color:#ff4b5a;box-shadow:0 0 0 1px #ff4b5a inset}
+.cosmetic-unlocked{background:#e3293624;color:#ff8a93;border-radius:999px}
+
+.boot-emblem{width:170px;height:170px;object-fit:contain;position:relative;z-index:2;filter:drop-shadow(0 0 40px rgba(255,75,90,.55));animation:bootFloat 2.6s ease-in-out infinite}
+@keyframes bootFloat{50%{transform:translateY(-8px) scale(1.03)}}
+
+.tryon-pill{top:auto!important;bottom:12px}
+
+.home-friends{margin:0 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(160deg,rgba(255,75,90,.08),rgba(255,255,255,.02))}
+.hf-head{display:flex;align-items:center;gap:8px;font-size:12px;color:#e9dfe0}.hf-head i{width:16px;height:16px;color:#ff6a75}.hf-head em{margin-left:auto;font-style:normal;font-size:10px;color:#8f8386}
+.hf-list{margin:10px 0}.hf-empty{padding:12px 0;text-align:center;font-size:10px;color:#7d7174}
+.hf-row{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:11px}.hf-row span{width:24px;height:24px;display:grid;place-items:center;border-radius:8px;background:linear-gradient(145deg,#f0414d,#c91f2d);font-weight:800;font-size:11px}
+.hf-open{width:100%;padding:8px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:#d9ced0;font-size:11px;cursor:pointer;transition:.15s}.hf-open:hover{background:#e32936;border-color:transparent;color:#fff}
+.app:not([data-view=home]) .home-friends{display:none}

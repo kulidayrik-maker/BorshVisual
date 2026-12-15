@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#e3212b">
   <meta name="description" content="BorshVisual — лаунчер Minecraft с визуальными эффектами, косметикой, HUD и системой друзей.">
   <title>BorshVisual — Minecraft, но по-твоему</title>
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" href="/assets/favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css">
   <script src="/config.js"></script>
   <script src="/app.js" defer></script>
 </head>
@@ -15,7 +15,7 @@
   <div class="noise"></div>
   <header class="topbar">
     <a class="brand" href="#home" aria-label="BorshVisual главная">
-      <span class="brand-mark">B</span><span>BORSH<span class="brand-red">VISUAL</span></span>
+      <img class="brand-mark" src="/assets/emblem.png" alt="BV"><span>BORSH<span class="brand-red">VISUAL</span></span>
     </a>
     <nav class="nav-links" aria-label="Главная навигация">
       <a href="#features">Возможности</a><a href="#buy">Покупка</a><a href="#faq">FAQ</a>
@@ -37,9 +37,9 @@
         <div class="hero-note"><span class="mini-check">✓</span> Покупка только через FunPay · доступ после активации ключа</div>
       </div>
       <div class="hero-art" aria-label="Декоративная иллюстрация BorshVisual">
-        <div class="art-glow"></div><div class="art-ring ring-one"></div><div class="art-ring ring-two"></div>
+        <div class="art-glow"></div><img class="hero-emblem" src="/assets/emblem.png" alt="Borsh Visual"><div class="hero-floor"></div><div class="art-ring ring-one"></div><div class="art-ring ring-two"></div>
         <div class="art-card card-back"><span class="tiny-label">VISUAL ENGINE</span><div class="fake-bars"><i></i><i></i><i></i><i></i></div></div>
-        <div class="art-card card-front"><div class="card-head"><span class="brand-mark small">B</span><span> BORSH VISUAL</span><span class="online-pill">ONLINE</span></div><div class="preview-player"><div class="player-head"></div><div class="player-body"></div><div class="player-arm left"></div><div class="player-arm right"></div><div class="player-leg leg-left"></div><div class="player-leg leg-right"></div><div class="player-aura"></div></div><div class="card-footer"><span>VISUALS ENABLED</span><strong>24.3</strong></div></div>
+        <div class="art-card card-front"><div class="card-head"><img class="brand-mark small" src="/assets/emblem.png" alt="BV"><span> BORSH VISUAL</span><span class="online-pill">ONLINE</span></div><div class="preview-player"><div class="player-head"></div><div class="player-body"></div><div class="player-arm left"></div><div class="player-arm right"></div><div class="player-leg leg-left"></div><div class="player-leg leg-right"></div><div class="player-aura"></div></div><div class="card-footer"><span>VISUALS ENABLED</span><strong>24.3</strong></div></div>
         <div class="float-chip chip-top">✦ 3D COSMETICS</div><div class="float-chip chip-bottom">◈ SMOOTH HUD</div>
       </div>
     </section>
@@ -54,6 +54,26 @@
         <article class="feature-card"><div class="feature-icon">⌁</div><div class="feature-visual visual-party"><div class="party-avatar">Y</div><div class="party-line"></div><div class="party-avatar second">A</div><div class="party-status">PARTY CONNECTED</div></div><h3>Друзья и Party</h3><p>Коды друзей, группы, совместные метки и отображение присутствия.</p></article>
         <article class="feature-card"><div class="feature-icon">◎</div><div class="feature-visual visual-world"><div class="map-grid"></div><span class="map-pin pin-a">◆</span><span class="map-pin pin-b">◆</span><span class="map-route"></span></div><h3>Метки и навигация</h3><p>Ставь точки, сохраняй координаты и отмечай важные места мира.</p></article>
         <article class="feature-card"><div class="feature-icon">◌</div><div class="feature-visual visual-motion"><div class="motion-person"></div><div class="motion-trail"></div><div class="motion-trail trail-two"></div></div><h3>Анимации</h3><p>Эмоции, танцы и плавные косметические анимации.</p></article>
+      </div>
+    </section>
+
+    <section class="showcase section-wrap" id="showcase">
+      <div class="pill">Почему BorshVisual?</div>
+      <h2>Всё для комфортной игры.</h2>
+      <p class="showcase-lead">Визуалы, косметика, HUD и друзья в одном клиенте. Цвет неба, тумана и интерфейса в игре меняется на любой.</p>
+      <div class="showcase-stage">
+        <div class="sc-widget sc-hud"><img src="/assets/emblem.png" alt="">Player <i>3 ms</i> <b>240 FPS</b></div>
+        <div class="sc-widget sc-potions"><h5>Эффекты</h5><div><span>Скорость II</span><em>1:04</em></div><div><span>Прыжок</span><em>0:48</em></div><div><span>Огнестойкость</span><em>3:00</em></div></div>
+        <div class="sc-widget sc-keys"><h5>Клавиши</h5><div><span>HUD</span><em>V</em></div><div><span>Меню</span><em>R-Shift</em></div></div>
+        <div class="sc-panel">
+          <div class="sc-tabs"><img src="/assets/emblem.png" alt=""><b>Визуалы</b><span>HUD</span><span>Утилиты</span></div>
+          <div class="sc-grid">
+            <div class="sc-row on"><span>Кастомный прицел</span><u></u></div><div class="sc-row on"><span>Цвет неба</span><u></u></div>
+            <div class="sc-row"><span>Яркость</span><u></u></div><div class="sc-row on"><span>Крылья 3D</span><u></u></div>
+            <div class="sc-row on"><span>Эффекты ударов</span><u></u></div><div class="sc-row"><span>Круги прыжка</span><u></u></div>
+            <div class="sc-row"><span>Частицы</span><u></u></div><div class="sc-row on"><span>Свой туман</span><u></u></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -96,6 +116,7 @@
       <details><summary>Это официальный продукт Mojang или Microsoft?</summary><p>Нет. BorshVisual — независимый сторонний проект, не связанный с Mojang или Microsoft.</p></details>
     </div></section>
   </main>
-  <footer class="footer"><div class="section-wrap footer-inner"><a class="brand" href="#home"><span class="brand-mark">B</span><span>BORSH<span class="brand-red">VISUAL</span></span></a><span>© 2026 BorshVisual. Независимый проект.</span><a href="#account">Личный кабинет ↑</a></div></footer>
+  <section class="cta section-wrap"><div class="pill">BorshVisual</div><h2>Твой следующий уровень начинается здесь</h2><p>Лаунчер, косметика и визуалы в красно-белом стиле.</p><div class="cta-actions"><a class="button button-primary" href="#account">Получить клиент <span>↓</span></a><a class="button button-ghost" href="#features">Возможности</a></div></section>
+  <footer class="footer"><div class="section-wrap footer-inner"><a class="brand" href="#home"><img class="brand-mark" src="/assets/emblem.png" alt="BV"><span>BORSH<span class="brand-red">VISUAL</span></span></a><span>© 2026 BorshVisual. Независимый проект.</span><a href="#account">Личный кабинет ↑</a></div></footer>
 </body>
 </html>
