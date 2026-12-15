@@ -357,7 +357,7 @@ public final class ModelCosmetics {
     private static AnimationTrack chooseAnimation(net.minecraft.client.network.ClientPlayerEntity player) {
         if (animations.isEmpty()) return null;
         String[] preferred;
-        if (player.isFallFlying()) preferred = new String[]{"elytra", "flying", "fly"};
+        if (player.isGliding()) preferred = new String[]{"elytra", "flying", "fly"};
         else if (player.isSwimming()) preferred = new String[]{"swimming", "swimmings", "idle.water"};
         else if (player.isSneaking()) preferred = new String[]{"sneak", "idle.sneak"};
         else {
