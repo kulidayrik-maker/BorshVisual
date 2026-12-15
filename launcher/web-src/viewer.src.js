@@ -109,6 +109,7 @@ function buildBoneTree(geo,material,tw,th){
   for(const bone of bones){
     const g=new THREE.Group();g.name=bone.name||"bone";g.visible=!bone.neverRender;const bp=pivots.get(bone.name)||new THREE.Vector3();
     const parentPivot=bone.parent?pivots.get(bone.parent)||new THREE.Vector3():new THREE.Vector3();
+    // Bedrock pivots are model-space coordinates; convert them to parent-local deltas.
     g.position.copy(bp).sub(parentPivot);g.userData.bedrockPivot=bp.clone();
     const rot=bone.rotation||[0,0,0];
     // Pulse/Gecko rotates bones Z -> Y -> X. Preserve that order explicitly.
@@ -144,21 +145,10 @@ function disposeModelRig(){
   root.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
   if(material)material.dispose();if(texture)texture.dispose();activeModelRig=null;
 }
-function previewFitScale(root,type,authoredScale){
-  // Preview-only safety bounds. Pulse assets include oversized wings and backpacks;
-  // keep every item inside a predictable envelope around the player.
-  // Compact player-relative envelopes: huge source wings/backpacks are scaled down,
-  // never allowed to cover the head or extend far beyond the avatar silhouette.
-  const limits={wings:[14,16,6],hat:[10,10,8],bodywear:[10,13,6],pet:[9,11,7]};
-  const limit=limits[type]||[20,20,16];
-  root.updateMatrixWorld(true);
-  const box=new THREE.Box3().setFromObject(root),size=new THREE.Vector3();box.getSize(size);
-  const candidates=[1];
-  if(size.x>0.01)candidates.push(limit[0]/(size.x*authoredScale));
-  if(size.y>0.01)candidates.push(limit[1]/(size.y*authoredScale));
-  if(size.z>0.01)candidates.push(limit[2]/(size.z*authoredScale));
-  const fit=Math.max(.001,Math.min(1,...candidates));
-  return authoredScale*fit;
+function previewFitScale(_root,_type,authoredScale){
+  // Pulse catalog scales are authored per model. Never auto-fit them to a generic
+  // player box: that shrank the Raven to 47% and wide wings to roughly 33%.
+  return authoredScale;
 }
 function setModelCosmetic(item){
   activeModel=item||null;disposeModelRig();
@@ -173,10 +163,11 @@ function setModelCosmetic(item){
     if(mj.texture){
       texture=new THREE.TextureLoader().load("data:image/png;base64,"+mj.texture,loaded=>{if(activeModel!==requestedItem)loaded.dispose();});
       texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;texture.colorSpace=THREE.SRGBColorSpace;
-      if(mj.textureAnimation?.frameCount>1){const count=Math.max(1,Number(mj.textureAnimation.frameCount)||1);texture.repeat.y=1/count;texture.offset.y=1-1/count;}
+      if(mj.textureAnimation?.frameCount>1){const count=Math.max(1,Number(mj.textureAnimation.frameCount)||1);texture.wrapT=THREE.RepeatWrapping;texture.repeat.y=1/count;texture.offset.y=1-1/count;}
     }
     material=new THREE.MeshBasicMaterial({map:texture||null,color:texture?0xffffff:0xff7777,transparent:true,alphaTest:.02,side:THREE.DoubleSide,depthWrite:true});
-    const root=buildBoneTree(geo,material,geo.description?.texture_width||64,geo.description?.texture_height||64);
+    const uvTextureHeight=Number(mj.textureAnimation?.frameHeight)||Number(geo.description?.texture_height)||64;
+    const root=buildBoneTree(geo,material,geo.description?.texture_width||64,uvTextureHeight);
     // The launcher preview is already in Three.js world coordinates. Pulse's
     // renderer applies a Z180 inside Minecraft's flipped model matrix; those two
     // flips cancel. Applying Z180 again here mirrored the item vertically.
@@ -188,29 +179,34 @@ function setModelCosmetic(item){
       THREE.MathUtils.degToRad(Number(mj.roll||0)),
       "YXZ"
     );
-    const authored=Math.max(.05,Math.min(3,Number(mj.previewScale||mj.scale||1)));
+    const previewScale=Number(mj.previewScale)||0,modelScale=Number(mj.scale)||1;
+    // Pulse sets previewScale=1 as the neutral default for many imported models.
+    // In that case use the authored model scale; only non-neutral previewScale is an override.
+    const authored=Math.max(.05,Math.min(3,previewScale>0&&Math.abs(previewScale-1)>.0001?previewScale:modelScale));
     const fittedScale=previewFitScale(root,item.type,authored);
-    // skinview3d's camera-facing side is +Z, while Bedrock/Pulse +Z points
-    // through the player's back. Mirror preview depth so wings/backpacks sit behind the torso.
-    root.scale.set(fittedScale,fittedScale,-fittedScale);
+    // Pets and head accessories are front-facing companions: keep their authored
+    // Bedrock depth and handedness. Only back-mounted items (wings/backpacks) are
+    // mirrored through depth to sit behind the torso in skinview3d.
+    const depthSign=(item.type==="wings"||item.type==="bodywear")?-1:1;
+    root.scale.set(fittedScale,fittedScale,fittedScale*depthSign);
     const pos=Number(mj.pos||((item.type==="hat")?2:1));
     const mount=item.type==="hat"||pos===2?viewer.playerObject.skin.head:viewer.playerObject.skin.body;
     // These are the same model-space offsets as Pulse: pos=2 mounts to head,
     // everything else (wings, backpacks and pets) mounts to the torso.
     const isBodyMount=mount===viewer.playerObject.skin.body;
-    const bodyYOffset=isBodyMount?-0.3*16:0;
-    // skinview3d's body Group is already positioned at the torso anchor.
-    // Do not add another +6px here: that pushed wings/backpacks up toward the head.
-    // Pulse pets are authored slightly outside the player. Keep them close enough
-    // to read as a companion in the narrow launcher preview instead of a detached prop.
-    const mountX=(Number(mj.x||0))*(item.type==="pet"?0.68:1);
+    // skinview3d places the body Group at its centre (y=-6), while Pulse's BODY
+    // attachment point is the upper body pivot. Add 6px to convert between them.
+    // Keep the source x/y/z offsets untouched; every Pulse model was authored for
+    // those exact offsets and must not be squeezed toward the player.
+    const bodyYOffset=isBodyMount?(-0.3*16+6):0;
+    const mountX=Number(mj.x||0);
     root.position.set(
       mountX*16,
       Number(mj.y||0)*16+Number(mj.previewY||0)*16+bodyYOffset,
-      -Number(mj.z||0)*16
+      Number(mj.z||0)*16*depthSign
     );
     mount.add(root);
-    activeModelRig={root,texture,material,type:item.type,pet:item.type==="pet",basePosition:root.position.clone(),baseYaw:root.rotation.y,textureAnimation:mj.textureAnimation||null};
+    activeModelRig={root,texture,material,type:item.type,pet:item.type==="pet",depthSign,basePosition:root.position.clone(),baseYaw:root.rotation.y,textureAnimation:mj.textureAnimation||null};
     activeModelBorn=performance.now();
   }catch(err){
     console.warn("Borsh 3D cosmetic preview failed",err);

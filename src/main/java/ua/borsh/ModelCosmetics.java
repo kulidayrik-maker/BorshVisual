@@ -136,19 +136,25 @@ public final class ModelCosmetics {
             JsonObject geometry = geometries.get(0).getAsJsonObject();
             JsonObject description = geometry.has("description") ? geometry.getAsJsonObject("description") : new JsonObject();
             float textureWidth = getFloat(description, "texture_width", 64);
-            float textureHeight = getFloat(description, "texture_height", 64);
+            JsonObject textureAnimation = modelJson.has("textureAnimation") && modelJson.get("textureAnimation").isJsonObject()
+                ? modelJson.getAsJsonObject("textureAnimation") : null;
+            int frameCount = textureAnimation == null ? 1 : Math.max(1, getInt(textureAnimation, "frameCount", 1));
+            int frameHeight = textureAnimation == null ? 0 : getInt(textureAnimation, "frameHeight", 0);
+            float textureHeight = frameCount > 1 && frameHeight > 0
+                ? frameHeight : getFloat(description, "texture_height", 64);
+            int frameTime = textureAnimation == null ? 1 : Math.max(1, getInt(textureAnimation, "frameTime", 5));
+            int textureFrame = frameCount > 1
+                ? (int)((System.currentTimeMillis() / 50L / frameTime) % frameCount) : 0;
             int position = getInt(modelJson, "pos", 1);
             boolean headMounted = position == 2 || "hat".equals(getString(selected, "type", ""));
             AnimationTrack animation = chooseAnimation(player);
             float animationTime = (player.age + mc.getRenderTickCounter().getTickDelta(true)) / 20.0f;
+            // Preserve Pulse-authored offsets and per-model scale. Generic bounding-box
+            // fitting made pets and wings microscopic and moved them away from their mounts.
             float x = getFloat(modelJson, "x", 0);
-            // Pulse pet models use a wide side offset for its own large preview canvas.
-            // Borsh keeps the companion nearer to the player's shoulder in the smaller view.
-            if ("pet".equals(getString(selected, "type", ""))) x *= 0.68f;
             float y = getFloat(modelJson, "y", 0);
             float z = getFloat(modelJson, "z", 0);
             float scale = clamp(getFloat(modelJson, "scale", 1), 0.1f, 3.0f);
-            scale = fitModelScale(geometry, getString(selected, "type", ""), scale);
             float yaw = getFloat(modelJson, "yaw", 0);
             float pitch = getFloat(modelJson, "pitch", 0);
             float roll = getFloat(modelJson, "roll", 0);
@@ -186,7 +192,8 @@ public final class ModelCosmetics {
                 if (!element.isJsonObject()) continue;
                 JsonObject bone = element.getAsJsonObject();
                 if (!bone.has("parent") || !byName.containsKey(bone.get("parent").getAsString())) {
-                    renderBone(out, matrices, bone, byName, textureWidth, textureHeight, animation, animationTime, 0);
+                    renderBone(out, matrices, bone, byName, textureWidth, textureHeight,
+                        textureFrame, frameCount, animation, animationTime, 0);
                 }
             }
             matrices.pop();
@@ -205,6 +212,7 @@ public final class ModelCosmetics {
 
     private static void renderBone(VertexConsumer out, MatrixStack matrices, JsonObject bone,
                                    Map<String, JsonObject> byName, float tw, float th,
+                                   int textureFrame, int frameCount,
                                    AnimationTrack animation, float animationTime, int depth) {
         if (depth > 20 || getBoolean(bone, "neverRender", false)) return;
         matrices.push();
@@ -219,19 +227,19 @@ public final class ModelCosmetics {
         matrices.translate(pivot[0] / 16.0, -pivot[1] / 16.0, -pivot[2] / 16.0);
         if (bone.has("cubes") && bone.get("cubes").isJsonArray()) {
             for (JsonElement cube : bone.getAsJsonArray("cubes")) {
-                if (cube.isJsonObject()) renderCube(out, matrices, cube.getAsJsonObject(), bone, tw, th);
+                if (cube.isJsonObject()) renderCube(out, matrices, cube.getAsJsonObject(), bone, tw, th, textureFrame, frameCount);
             }
         }
         String name = getString(bone, "name", "");
         for (JsonObject child : byName.values()) {
             if (child.has("parent") && name.equals(child.get("parent").getAsString()))
-                renderBone(out, matrices, child, byName, tw, th, animation, animationTime, depth + 1);
+                renderBone(out, matrices, child, byName, tw, th, textureFrame, frameCount, animation, animationTime, depth + 1);
         }
         matrices.pop();
     }
 
     private static void renderCube(VertexConsumer out, MatrixStack matrices, JsonObject cube,
-                                   JsonObject bone, float tw, float th) {
+                                   JsonObject bone, float tw, float th, int textureFrame, int frameCount) {
         float[] origin = array3(cube, "origin");
         float[] size = array3(cube, "size");
         float[] pivot = array3(cube, "pivot");
@@ -271,6 +279,11 @@ public final class ModelCosmetics {
         for (int face = 0; face < faceNames.length; face++) {
             float[][] uvs = faceUvs(cube, faceNames[face], size, tw, th, mirror);
             if (uvs == null) continue;
+            // Geometry UVs are authored in single-frame pixel coordinates. Map them
+            // into the active vertical atlas frame instead of squeezing full-sheet UVs.
+            if (frameCount > 1) {
+                for (int i = 0; i < 4; i++) uvs[i][1] = (textureFrame + uvs[i][1]) / frameCount;
+            }
             int[] ids = faceVertices[face];
             float[] normal = faceNormal(face);
             if (mirror && face < 2) normal[0] = -normal[0];
@@ -445,49 +458,6 @@ public final class ModelCosmetics {
     private static float[] faceNormal(int face) {
         return switch(face){case 0 -> new float[]{-1,0,0};case 1 -> new float[]{1,0,0};case 2 -> new float[]{0,0,-1};case 3 -> new float[]{0,0,1};case 4 -> new float[]{0,1,0};default -> new float[]{0,-1,0};};
     }
-    /** Bounds oversized imported models around a sane player-sized envelope. */
-    private static float fitModelScale(JsonObject geometry, String type, float authoredScale) {
-        float minX=Float.POSITIVE_INFINITY, minY=Float.POSITIVE_INFINITY, minZ=Float.POSITIVE_INFINITY;
-        float maxX=Float.NEGATIVE_INFINITY, maxY=Float.NEGATIVE_INFINITY, maxZ=Float.NEGATIVE_INFINITY;
-        JsonArray bones = geometry.has("bones") && geometry.get("bones").isJsonArray()
-            ? geometry.getAsJsonArray("bones") : new JsonArray();
-        for (JsonElement element : bones) {
-            if (!element.isJsonObject()) continue;
-            JsonObject bone = element.getAsJsonObject();
-            // Include pivots in the conservative envelope; cube coordinates alone
-            // can under-estimate animated/parented models with remote pivots.
-            float[] bp = array3(bone, "pivot");
-            minX=Math.min(minX,bp[0]); minY=Math.min(minY,bp[1]); minZ=Math.min(minZ,bp[2]);
-            maxX=Math.max(maxX,bp[0]); maxY=Math.max(maxY,bp[1]); maxZ=Math.max(maxZ,bp[2]);
-            if (!bone.has("cubes") || !bone.get("cubes").isJsonArray()) continue;
-            for (JsonElement cubeElement : bone.getAsJsonArray("cubes")) {
-                if (!cubeElement.isJsonObject()) continue;
-                JsonObject cube = cubeElement.getAsJsonObject();
-                float[] origin = array3(cube, "origin");
-                float[] size = array3(cube, "size");
-                float inflate = getFloat(cube, "inflate", getFloat(bone, "inflate", 0));
-                minX=Math.min(minX, origin[0]-inflate); minY=Math.min(minY, origin[1]-inflate); minZ=Math.min(minZ, origin[2]-inflate);
-                maxX=Math.max(maxX, origin[0]+size[0]+inflate); maxY=Math.max(maxY, origin[1]+size[1]+inflate); maxZ=Math.max(maxZ, origin[2]+size[2]+inflate);
-            }
-        }
-        if (!Float.isFinite(minX) || !Float.isFinite(minY) || !Float.isFinite(minZ)) return authoredScale;
-        float width=Math.max(.001f,maxX-minX), height=Math.max(.001f,maxY-minY), depth=Math.max(.001f,maxZ-minZ);
-        // Conservative player-relative envelopes: imported assets must never dwarf the player.
-        // Tight player-relative envelopes. The imported catalogue contains a few
-        // oversized source assets; keep wings behind the shoulders and all other
-        // accessories inside the silhouette instead of letting them become antlers.
-        float maxWidth=14f, maxHeight=16f, maxDepth=8f;
-        switch (type) {
-            case "hat" -> { maxWidth=11f; maxHeight=11f; maxDepth=8f; }
-            case "bodywear" -> { maxWidth=12f; maxHeight=14f; maxDepth=8f; }
-            case "pet" -> { maxWidth=10f; maxHeight=12f; maxDepth=8f; }
-            case "wings" -> { maxWidth=18f; maxHeight=18f; maxDepth=8f; }
-            default -> { }
-        }
-        float fit=Math.min(1f,Math.min(maxWidth/(width*authoredScale),Math.min(maxHeight/(height*authoredScale),maxDepth/(depth*authoredScale))));
-        return authoredScale * clamp(fit, .001f, 1f);
-    }
-
     private static float[] array3(JsonObject o,String key){
         if(!o.has(key)||!o.get(key).isJsonArray())return new float[]{0,0,0};JsonArray a=o.getAsJsonArray(key);return new float[]{a.size()>0?a.get(0).getAsFloat():0,a.size()>1?a.get(1).getAsFloat():0,a.size()>2?a.get(2).getAsFloat():0};
     }
