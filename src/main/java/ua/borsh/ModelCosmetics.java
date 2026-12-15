@@ -164,11 +164,13 @@ public final class ModelCosmetics {
             matricesPushed = true;
             matrices.translate(player.getX(), player.getY(), player.getZ());
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - player.getBodyYaw()));
-            // Vanilla player model root is 1.5 blocks above the entity origin.
-            // This renderer runs from WorldRender (outside LivingEntityRenderer's
-            // model-space X/Y flip). Pulse's inner Z180 is cancelled by that outer
-            // flip, so in world space we use the final frame directly: no extra Z180.
-            matrices.translate(0, headMounted ? 1.5 : 0.75, 0);
+            // Pulse ModelPosition pos=1 attaches to PlayerEntityModel.body. In the
+            // vanilla player renderer the model/body pivot is at entityY + 1.5 blocks.
+            // This is a world-space renderer, so reproduce that pivot explicitly; the
+            // former 0.75-block fallback placed wings, backpacks and pets near the legs.
+            // Head-mounted items use the same model root, but also follow head yaw/pitch.
+            float mountY = (headMounted || position == 1) ? 1.5f : 0.75f;
+            matrices.translate(0, mountY, 0);
             if (headMounted) {
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(player.getHeadYaw() - player.getBodyYaw()));
                 matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(player.getPitch()));
