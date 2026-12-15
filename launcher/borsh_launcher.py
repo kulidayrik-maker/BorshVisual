@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "3.1.0-v25.1.2"
-MOD_BUILD_VERSION = "1.8.6-v25.1.2"  # Fabric mod build shipped with this launcher
+APP_VERSION = "3.1.0-v25.1.3"
+MOD_BUILD_VERSION = "1.8.6-v25.1.3"  # Fabric mod build shipped with this launcher
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"

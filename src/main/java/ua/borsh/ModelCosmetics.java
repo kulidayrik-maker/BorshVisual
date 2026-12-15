@@ -136,7 +136,6 @@ public final class ModelCosmetics {
             int position = getInt(modelJson, "pos", 1);
             AnimationTrack animation = chooseAnimation(player);
             float animationTime = (player.age + mc.getRenderTickCounter().getTickDelta(true)) / 20.0f;
-            boolean pet = "pet".equals(getString(selected, "type", ""));
             float x = getFloat(modelJson, "x", 0);
             float y = getFloat(modelJson, "y", 0);
             float z = getFloat(modelJson, "z", 0);
@@ -149,16 +148,12 @@ public final class ModelCosmetics {
             matrices.push();
             matrices.translate(player.getX(), player.getY(), player.getZ());
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - player.getBodyYaw()));
-            if (pet) {
-                matrices.translate(0.78 + Math.sin(age * 0.045) * 0.08, 0.85 + Math.sin(age * 0.09) * 0.06, 0.08);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) Math.sin(age * 0.035) * 18));
-                scale *= 0.72f;
-            } else if (position == 2) {
+            if (position == 2) {
                 matrices.translate(0, 1.5, 0);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(player.getHeadYaw() - player.getBodyYaw()));
                 matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(player.getPitch()));
             } else {
-                matrices.translate(0, 1.2, 0);
+                matrices.translate(0, 0.9, 0);
             }
             matrices.translate(x, y, z);
             matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(180));
