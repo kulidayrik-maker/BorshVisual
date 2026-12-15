@@ -39,8 +39,29 @@ function computeAnchor() {
   anchor = { x: box.max.x + 3, y: box.max.y - 8 };
 }
 
+// Персонаж следит за курсором: голова и корпус поворачиваются к нему (как в Pulse Launcher).
+let lookOn = true;
+const look = { nx: 0, ny: 0 };
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+addEventListener("pointermove", e => {
+  if (!viewer || !viewer.canvas) return;
+  const r = viewer.canvas.getBoundingClientRect();
+  if (!r.width) return;
+  look.nx = clampN((e.clientX - (r.left + r.width / 2)) / Math.max(320, innerWidth / 2), -1, 1);
+  look.ny = clampN((e.clientY - (r.top + r.height * 0.22)) / Math.max(220, innerHeight / 2), -1, 1);
+});
+function lookTick() {
+  if (!viewer || !lookOn || viewer.autoRotate) return;
+  const head = viewer.playerObject.skin.head, w = viewer.playerWrapper;
+  w.rotation.y += ((-0.45 + look.nx * 0.3) - w.rotation.y) * 0.08;
+  const yaw = clampN(look.nx * 0.95 - (w.rotation.y + 0.45) * 0.6, -1.05, 1.05), pitch = clampN(look.ny * 0.6, -0.55, 0.6);
+  head.rotation.y += (yaw - head.rotation.y) * 0.16;
+  head.rotation.x += (pitch - head.rotation.x) * 0.16;
+}
+
 function tick(now) {
   requestAnimationFrame(tick);
+  lookTick();
   if (!viewer || !petGroup) return;
   const t = now / 1000;
   const age = Math.min(1, (now - petBorn) / 450);
@@ -74,7 +95,7 @@ const API = {
     viewer.scene.add(petGroup);
   },
   model() { return viewer.playerObject.skin.modelType; },
-  setAnim(name) { viewer.animation = (ANIMS[name] || ANIMS.idle)(); },
+  setAnim(name) { lookOn = !name || name === "idle"; viewer.animation = (ANIMS[name] || ANIMS.idle)(); },
   setSpin(on) { viewer.autoRotate = !!on; },
   resize(w, h) { if (viewer) viewer.setSize(w, h); },
   _debug() { return { anchor, box: new THREE.Box3().setFromObject(viewer.playerWrapper) }; },

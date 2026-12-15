@@ -12,7 +12,7 @@ import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
 
 public class Borsh implements ClientModInitializer {
-    public static KeyBinding wheel, zoom, menu, partyMarker, phraseKey, graffitiKey;
+    public static KeyBinding duo, wheel, zoom, menu, partyMarker, phraseKey, graffitiKey;
     private boolean wasGround = true;
     private float lastHealth = -1f;
     private net.minecraft.entity.LivingEntity lastTrackedTarget;
@@ -55,8 +55,11 @@ public class Borsh implements ClientModInitializer {
         phraseKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Быстрые фразы",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_P, "Borsh Visual"));
         graffitiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Граффити",
+            InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H, "Borsh Visual"));
+        duo = KeyBindingHelper.registerKeyBinding(new KeyBinding("Совместные анимации (на друга)",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "Borsh Visual"));
         HudRenderCallback.EVENT.register((ctx, tick) -> Hud.render(ctx));
+        HudRenderCallback.EVENT.register((ctx, tick) -> TargetHud.render(ctx));
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(WorldVisuals::render);
 
         AttackEntityCallback.EVENT.register((player, world, hand, e, hit) -> {
@@ -103,6 +106,11 @@ public class Borsh implements ClientModInitializer {
             while (wheel.wasPressed()) if (mc.currentScreen == null) mc.setScreen(new EmoteWheelScreen());
             while (phraseKey.wasPressed()) mc.setScreen(new PhraseScreen());
             while (graffitiKey.wasPressed()) mc.setScreen(new GraffitiScreen());
+            while (duo.wasPressed()) if (mc.currentScreen == null) {
+                var target = TargetHud.pick(mc, 8);
+                if (target != null && Emotes.canSee(target)) mc.setScreen(new DuoScreen(target));
+                else Hud.notify("Совместные анимации", "Посмотри на друга с Borsh (до 8 блоков) и нажми G");
+            }
             Emotes.tick(mc);
             var p = mc.player;
             if (lastHealth < 0) lastHealth = p.getHealth();

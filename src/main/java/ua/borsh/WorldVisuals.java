@@ -49,6 +49,10 @@ public final class WorldVisuals {
         MatrixStack.Entry entry = matrices.peek();
         VertexConsumer lines = provider.getBuffer(RenderLayer.getLines());
 
+        for (var pl : mc.world.getPlayers()) {
+            var an = Emotes.animOf(pl);
+            if (an != null && an.type() == 100 && (pl != player || thirdPerson)) drawGuitar(lines, entry, pl, an.weight());
+        }
         if (thirdPerson && Config.ON[8]) drawChinaHat(lines, entry, player.getX(), player.getY()+player.getHeight()+.12,
             player.getZ(), player.age, Config.color(8), segments, Config.VAL[8]);
         if (thirdPerson && Cosmetics.wingsEnabled) drawWings(lines, entry, player.getX(), player.getY(), player.getZ(),
@@ -356,6 +360,42 @@ public final class WorldVisuals {
             line(out,e,lastX,y,lastZ,nextX,y,nextZ,withAlpha(color,alpha));
             lastX=nextX;lastZ=nextZ;
         }
+    }
+
+    private static void ellipse(VertexConsumer out, MatrixStack.Entry e, double cx, double cy, double cz,
+                                double ax, double ay, double az, double px, double py, double pz, double ra, double rp, int color) {
+        double lx = cx + ax * ra, ly = cy + ay * ra, lz = cz + az * ra;
+        for (int i = 1; i <= 20; i++) {
+            double t = Math.PI * 2 * i / 20, c = Math.cos(t) * ra, s = Math.sin(t) * rp;
+            double nx = cx + ax * c + px * s, ny = cy + ay * c + py * s, nz = cz + az * c + pz * s;
+            line(out, e, lx, ly, lz, nx, ny, nz, color);
+            lx = nx; ly = ny; lz = nz;
+        }
+    }
+
+    /** Гитара из линий перед игроком, который играет роль гитариста в «Концерте». */
+    private static void drawGuitar(VertexConsumer out, MatrixStack.Entry e, net.minecraft.entity.player.PlayerEntity p, float w) {
+        if (w < .2f) return;
+        double yaw = Math.toRadians(p.getYaw());
+        double fx = -Math.sin(yaw), fz = Math.cos(yaw), rx = -Math.cos(yaw), rz = -Math.sin(yaw);
+        double cx = p.getX() + fx * .42 + rx * .04, cy = p.getY() + .95, cz = p.getZ() + fz * .42 + rz * .04;
+        double Ax = rx * -.8, Ay = .6, Az = rz * -.8, Px = rx * .6, Py = .8, Pz = rz * .6;
+        int wood = withAlpha(0xC77B30, 235), light = withAlpha(0xF3D9A4, 220), str = withAlpha(0xFFFFFF, 190);
+        ellipse(out, e, cx - Ax * .12, cy - Ay * .12, cz - Az * .12, Ax, Ay, Az, Px, Py, Pz, .20, .17, wood);
+        ellipse(out, e, cx + Ax * .14, cy + Ay * .14, cz + Az * .14, Ax, Ay, Az, Px, Py, Pz, .14, .12, wood);
+        ellipse(out, e, cx - Ax * .02, cy - Ay * .02, cz - Az * .02, Ax, Ay, Az, Px, Py, Pz, .06, .06, light);
+        for (int s = -1; s <= 1; s += 2) {
+            line(out, e, cx + Ax * .26 + Px * .025 * s, cy + Ay * .26 + Py * .025 * s, cz + Az * .26 + Pz * .025 * s,
+                cx + Ax * .86 + Px * .025 * s, cy + Ay * .86 + Py * .025 * s, cz + Az * .86 + Pz * .025 * s, light);
+            line(out, e, cx + Ax * .86 + Px * .04 * s, cy + Ay * .86 + Py * .04 * s, cz + Az * .86 + Pz * .04 * s,
+                cx + Ax * .97 + Px * .04 * s, cy + Ay * .97 + Py * .04 * s, cz + Az * .97 + Pz * .04 * s, wood);
+            line(out, e, cx - Ax * .14 + Px * .012 * s, cy - Ay * .14 + Py * .012 * s, cz - Az * .14 + Pz * .012 * s,
+                cx + Ax * .9 + Px * .012 * s, cy + Ay * .9 + Py * .012 * s, cz + Az * .9 + Pz * .012 * s, str);
+        }
+        line(out, e, cx + Ax * .86 - Px * .04, cy + Ay * .86 - Py * .04, cz + Az * .86 - Pz * .04,
+            cx + Ax * .86 + Px * .04, cy + Ay * .86 + Py * .04, cz + Az * .86 + Pz * .04, wood);
+        line(out, e, cx + Ax * .97 - Px * .04, cy + Ay * .97 - Py * .04, cz + Az * .97 - Pz * .04,
+            cx + Ax * .97 + Px * .04, cy + Ay * .97 + Py * .04, cz + Az * .97 + Pz * .04, wood);
     }
 
     private static void line(VertexConsumer out, MatrixStack.Entry e, double x1,double y1,double z1,

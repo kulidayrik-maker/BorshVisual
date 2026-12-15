@@ -43,6 +43,8 @@ public final class Pose {
             case 3 -> cheer(t);
             case 4 -> robot(t);
             case 5 -> floss(t);
+            case 100 -> guitarist(t);
+            case 101 -> concertDancer(t);
             case 6 -> heart(t);
             case 7 -> bow(t);
             case 8 -> rock(t);
@@ -135,6 +137,27 @@ public final class Pose {
         rlp = lerp(a[4], b[4], e);
         llp = lerp(a[5], b[5], e);
         hy = lerp(a[6], b[6], e);
+    }
+
+    /** Концерт, роль 1: играет на гитаре (гитару рисует WorldVisuals). */
+    private void guitarist(float t) {
+        rap = -0.85f + 0.22f * sin(t * 13);
+        rar = -0.25f;
+        lap = -1.05f; lar = -0.55f;
+        hp = 0.10f * sin(t * 4); hr = 0.06f * sin(t * 2);
+        rlp = -0.12f * Math.max(0f, sin(t * 6)); rlr = 0.12f; llr = -0.12f;
+        lean(-0.04f);
+    }
+
+    /** Концерт, роль 2: танцует перед гитаристом. */
+    private void concertDancer(float t) {
+        float h = Math.abs(sin(t * 5));
+        rar = 2.4f + 0.4f * sin(t * 7); lar = -(2.4f + 0.4f * sin(t * 7 + Math.PI));
+        rap = lap = -0.1f;
+        hp = 0.35f * sin(t * 10);
+        rlp = -0.5f * Math.max(0f, sin(t * 5)); llp = -0.5f * Math.max(0f, -sin(t * 5));
+        lean(0.08f * sin(t * 2.5f));
+        uy -= 1.6f * h; ly -= 1.6f * h;
     }
 
     /** Флосс: руки качаются из стороны в сторону, бёдра — в обратную. */

@@ -108,9 +108,9 @@ public class MenuScreen extends Screen {
             if (i == Config.theme) Draw.round(c, cx - 2, fy + 18, 18, 18, 9, 0xFFFFFFFF);
             Draw.round(c, cx, fy + 20, 14, 14, 7, 0xFF000000 | Config.COLORS[i]);
         }
-        String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль", "Party"};
-        int gap = 4, bw = Math.min(76, Math.max(30, (w - 24 - gap * 5) / 6));
-        int total = bw * 6 + gap * 5;
+        String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль", "Party", "Configs"};
+        int gap = 4, bw = Math.min(76, Math.max(30, (w - 24 - gap * 6) / 7));
+        int total = bw * 7 + gap * 6;
         int bx0 = x + (w - total) / 2;
         for (int i = 0; i < buttons.length; i++) {
             int bx = bx0 + i * (bw + gap), by = fy + 42;
@@ -180,8 +180,8 @@ public class MenuScreen extends Screen {
             int cx = x + 14 + i * 19;
             if (in(mx, my, cx - 2, fy + 17, 18, 20)) { Config.theme = i; Config.save(); return true; }
         }
-        String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль", "Party"};
-        int gap = 4, bw = Math.min(76, Math.max(30, (w - 24 - gap * 5) / 6)), total = bw * 6 + gap * 5;
+        String[] buttons = {"HUD", "Анимации", "Друзья", "События", "Профиль", "Party", "Configs"};
+        int gap = 4, bw = Math.min(76, Math.max(30, (w - 24 - gap * 6) / 7)), total = bw * 7 + gap * 6;
         int bx0 = x + (w - total) / 2;
         for (int i = 0; i < buttons.length; i++) {
             int bx = bx0 + i * (bw + gap), by = fy + 42;
@@ -192,7 +192,8 @@ public class MenuScreen extends Screen {
                 case 2 -> client.setScreen(new FriendsScreen());
                 case 3 -> client.setScreen(new NotificationsScreen());
                 case 4 -> client.setScreen(new V17Screen());
-                default -> client.setScreen(new PartyScreen());
+                case 5 -> client.setScreen(new PartyScreen());
+                default -> client.setScreen(new ConfigsScreen());
             }
             return true;
         }

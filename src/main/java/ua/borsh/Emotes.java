@@ -46,7 +46,12 @@ public class Emotes {
     // Friend list published by each online client. A one-way local add is enough:
     // if A adds B, B can see A's cosmetics without having to add A back.
     private static final Map<UUID, Set<String>> sharedFriendLists = new HashMap<>();
-    private record PendingAnim(UUID playerId, int type) {}
+    private record PendingAnim(UUID playerId, int type, String partner, int duo) {}
+    public static final String[] DUO_NAMES = {"Концерт", "Танцевальный батл", "Победа", "Робот и шаффл"};
+    public static final String[] DUO_ROLES = {"ты — гитарист, друг — танцор", "ты — диско, друг — флосс", "празднуете вместе", "ты — робот, друг — шаффл"};
+    private static final int[] DUO_A = {100, 2, 3, 4}, DUO_B = {101, 5, 3, 1};
+    private static String duoPartner = null;
+    private static int duoIndex = -1;
     private static int lastAnimType = -1;
     private static long lastAnimStamp = System.currentTimeMillis();
     static { loadSyncConfig(); loadAccountSyncConfig(); }
@@ -239,6 +244,30 @@ public class Emotes {
         return net.minecraft.text.Text.empty().append(badge).append(" ").append(name);
     }
 
+    private static boolean validType(int t) { return t >= 0 && t < NAMES.length || t == 100 || t == 101; }
+
+    public static String typeName(int t) { return t == 100 ? "Гитарист" : t == 101 ? "Танцор концерта" : t >= 0 && t < NAMES.length ? NAMES[t] : "?"; }
+
+    /** Можно ли мне видеть анимации этого игрока (я сам или друг с Borsh в сети). */
+    public static boolean canSee(PlayerEntity p) { return visible(p); }
+
+    private static void faceTowards(MinecraftClient mc, PlayerEntity other) {
+        if (mc.player == null) return;
+        mc.player.setYaw((float) Math.toDegrees(Math.atan2(-(other.getX() - mc.player.getX()), other.getZ() - mc.player.getZ())));
+    }
+
+    /** Совместная анимация: я играю свою роль, у друга она запустится сама. */
+    public static void playDuo(int duo, PlayerEntity partner) {
+        var mc = MinecraftClient.getInstance();
+        if (mc.player == null || duo < 0 || duo >= DUO_A.length) return;
+        int type = DUO_A[duo];
+        active.put(mc.player.getUuid(), new Anim(type));
+        lastAnimType = type; lastAnimStamp = System.currentTimeMillis();
+        duoPartner = partner.getUuid().toString(); duoIndex = duo;
+        send(mc, "{\"e\":" + type + ",\"t\":" + lastAnimStamp + ",\"d\":\"" + duoPartner + "\",\"du\":" + duo + "}");
+        faceTowards(mc, partner);
+    }
+
     /** Значок BV перед текстом безусловно (для списков, где все — игроки Borsh). */
     public static net.minecraft.text.Text badged(net.minecraft.text.Text name) {
         var badge = net.minecraft.text.Text.literal("\uE000").setStyle(net.minecraft.text.Style.EMPTY
@@ -379,7 +408,8 @@ public class Emotes {
 
     public static void play(int type) {
         var mc = MinecraftClient.getInstance();
-        if (mc.player == null || type < 0 || type >= NAMES.length) return;
+        if (mc.player == null || !validType(type)) return;
+        duoPartner = null;
         active.put(mc.player.getUuid(), new Anim(type));
         lastAnimType = type; lastAnimStamp = System.currentTimeMillis();
         send(mc, "{\"e\":" + type + ",\"t\":" + lastAnimStamp + "}");
@@ -389,6 +419,7 @@ public class Emotes {
         var a = active.get(mc.player.getUuid());
         if (a == null || a.stop != 0) return;
         a.stop = System.currentTimeMillis();
+        duoPartner = null;
         lastAnimType = -1; lastAnimStamp = a.stop;
         send(mc, "{\"e\":-1,\"t\":" + a.stop + "}");
     }
@@ -479,6 +510,7 @@ public class Emotes {
         o.add("f", friendNames);
         o.addProperty("e", lastAnimType);
         o.addProperty("t", lastAnimStamp);
+        if (duoPartner != null) { o.addProperty("d", duoPartner); o.addProperty("du", duoIndex); }
         o.add("h", sv);
         send(mc, o.toString());
     }
@@ -699,7 +731,7 @@ public class Emotes {
                 }
 
                 if (!first && o.has("e") && (previousAnimationStamp == null || previousAnimationStamp.longValue() != animationStamp))
-                    pendingAnimations.add(new PendingAnim(id, o.get("e").getAsInt()));
+                    pendingAnimations.add(new PendingAnim(id, o.get("e").getAsInt(), o.has("d") ? o.get("d").getAsString() : "", o.has("du") ? o.get("du").getAsInt() : -1));
             }
 
             // Install the received friend lists before deciding which remote animation/cosmetics are visible.
@@ -734,9 +766,14 @@ public class Emotes {
             for (PendingAnim event : pendingAnimations) {
                 var pl = mc.world.getPlayerByUuid(event.playerId());
                 if (pl == null || !visible(pl)) continue;
-                if (event.type() >= 0 && event.type() < NAMES.length) {
+                if (validType(event.type())) {
                     active.put(event.playerId(), new Anim(event.type()));
-                    Hud.notify("Друг начал анимацию", pl.getName().getString() + " — " + NAMES[event.type()]);
+                    Hud.notify("Друг начал анимацию", pl.getName().getString() + " — " + typeName(event.type()));
+                    if (event.duo() >= 0 && event.duo() < DUO_B.length && self != null && self.toString().equalsIgnoreCase(event.partner())) {
+                        Hud.notify("Совместная анимация", pl.getName().getString() + " зовёт: " + DUO_NAMES[event.duo()]);
+                        play(DUO_B[event.duo()]);
+                        faceTowards(mc, pl);
+                    }
                 } else {
                     var animation = active.get(event.playerId());
                     if (animation != null && animation.stop == 0) animation.stop = now;
