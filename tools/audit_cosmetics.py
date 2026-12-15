@@ -10,8 +10,10 @@ from __future__ import annotations
 import base64
 import json
 import math
+import re
 import struct
 import sys
+import zlib
 from collections import Counter
 from pathlib import Path
 
@@ -32,6 +34,95 @@ def png_size(raw: bytes) -> tuple[int, int] | None:
         return None
     width, height = struct.unpack(">II", raw[16:24])
     return width, height
+
+
+def validate_png_payload(raw: bytes) -> tuple[int, int]:
+    """Validate every PNG chunk CRC and decompress the complete IDAT stream."""
+    dims = png_size(raw)
+    if dims is None:
+        raise ValueError("bad PNG signature/IHDR")
+    offset = 8
+    idat = bytearray()
+    seen_ihdr = seen_iend = False
+    while offset + 12 <= len(raw):
+        size = struct.unpack(">I", raw[offset:offset + 4])[0]
+        kind = raw[offset + 4:offset + 8]
+        end = offset + 8 + size
+        if end + 4 > len(raw):
+            raise ValueError("truncated PNG chunk")
+        payload = raw[offset + 8:end]
+        expected_crc = struct.unpack(">I", raw[end:end + 4])[0]
+        actual_crc = zlib.crc32(kind + payload) & 0xFFFFFFFF
+        if actual_crc != expected_crc:
+            raise ValueError(f"PNG {kind.decode('ascii', 'replace')} CRC mismatch")
+        if kind == b"IHDR":
+            if seen_ihdr or size != 13:
+                raise ValueError("invalid IHDR chunk")
+            seen_ihdr = True
+        elif kind == b"IDAT":
+            idat.extend(payload)
+        elif kind == b"IEND":
+            if size != 0:
+                raise ValueError("invalid IEND chunk")
+            seen_iend = True
+            offset = end + 4
+            break
+        offset = end + 4
+    if not seen_ihdr or not idat or not seen_iend or offset != len(raw):
+        raise ValueError("PNG missing IHDR/IDAT/IEND or has trailing data")
+    decoded = zlib.decompress(bytes(idat))
+    if not decoded:
+        raise ValueError("PNG IDAT decoded to an empty stream")
+    return dims
+
+
+def rotate_bedrock(vector: tuple[float, float, float], rotation: tuple[float, float, float]) -> tuple[float, float, float]:
+    """Apply the same Bedrock-to-Three.js ZYX rotation convention as the preview rig."""
+    x, y, z = vector
+    rx, ry, rz = (math.radians(-rotation[0]), math.radians(-rotation[1]), math.radians(rotation[2]))
+    cy, sy = math.cos(rx), math.sin(rx)
+    x, y, z = x, y * cy - z * sy, y * sy + z * cy
+    cy, sy = math.cos(ry), math.sin(ry)
+    x, y, z = x * cy + z * sy, y, -x * sy + z * cy
+    cy, sy = math.cos(rz), math.sin(rz)
+    return x * cy - y * sy, x * sy + y * cy, z
+
+
+def single_root_model_y_bounds(item: dict) -> tuple[float, float]:
+    """Return exact root-model Y bounds for single-root head accessories."""
+    geometry = item["model_json"]["model"]["minecraft:geometry"][0]
+    bones = geometry["bones"]
+    if len(bones) != 1 or bones[0].get("parent") is not None:
+        raise ValueError("mount-bounds regression fixture expected one root bone")
+    bone = bones[0]
+    bp_raw = bone.get("pivot", [0, 0, 0])
+    bp = (-float(bp_raw[0]), float(bp_raw[1]), float(bp_raw[2]))
+    bone_rot = tuple(map(float, bone.get("rotation", [0, 0, 0])))
+    ys: list[float] = []
+    for cube in bone.get("cubes", []):
+        origin = list(map(float, cube["origin"]))
+        size = list(map(float, cube["size"]))
+        cp_raw = cube.get("pivot", [0, 0, 0])
+        cp = (-float(cp_raw[0]), float(cp_raw[1]), float(cp_raw[2]))
+        center = (-(origin[0] + size[0] / 2), origin[1] + size[1] / 2, origin[2] + size[2] / 2)
+        cube_rot = tuple(map(float, cube.get("rotation", [0, 0, 0])))
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for sz in (-1, 1):
+                    local = (
+                        center[0] - cp[0] + sx * size[0] / 2,
+                        center[1] - cp[1] + sy * size[1] / 2,
+                        center[2] - cp[2] + sz * size[2] / 2,
+                    )
+                    rotated_cube = rotate_bedrock(local, cube_rot)
+                    relative = (cp[0] - bp[0] + rotated_cube[0], cp[1] - bp[1] + rotated_cube[1], cp[2] - bp[2] + rotated_cube[2])
+                    rotated_bone = rotate_bedrock(relative, bone_rot)
+                    ys.append(bp[1] + rotated_bone[1])
+    if not ys:
+        raise ValueError("head accessory has no cube vertices")
+    offset_y = float(item["model_json"].get("y", 0)) * 16.0
+    scale = float(item["model_json"].get("scale", 1))
+    return min(ys) * scale + offset_y, max(ys) * scale + offset_y
 
 
 def rotation_value(raw: object) -> list[float] | None:
@@ -113,10 +204,7 @@ def main() -> int:
         # Validate source texture payload and animation atlas dimensions.
         try:
             raw_texture = base64.b64decode(mj.get("texture", ""), validate=True)
-            dims = png_size(raw_texture)
-            if dims is None:
-                raise ValueError("bad PNG signature/IHDR")
-            png_w, png_h = dims
+            png_w, png_h = validate_png_payload(raw_texture)
             ta = mj.get("textureAnimation")
             frame_count = int(ta.get("frameCount", 1)) if isinstance(ta, dict) else 1
             frame_height = int(ta.get("frameHeight", th)) if isinstance(ta, dict) else int(th)
@@ -297,15 +385,42 @@ def main() -> int:
     if max_depth > 20:
         errors.append(f"maximum hierarchy depth {max_depth} exceeds renderer cutoff")
 
+    # The in-game Java sampler is the reference implementation for the launcher.
+    java_renderer = ROOT / "src/main/java/ua/borsh/ModelCosmetics.java"
+    java_text = java_renderer.read_text(encoding="utf-8") if java_renderer.exists() else ""
+    if not re.search(r"float\s+a2\s*=\s*alpha\s*\*\s*alpha\s*,\s*a3\s*=\s*a2\s*\*\s*alpha", java_text):
+        errors.append("Java Catmull-Rom reference formula missing or changed; expected alpha^3 term")
+    if 'getBoolean(animation, "loop", true)' not in java_text:
+        errors.append("Java Bedrock loop default/reference changed; review JS loop semantics")
+
+    # These three holiday hats were visibly mounted too low in the model data.
+    # Their bottom surfaces must sit on the shared head-mount baseline (0 ± 1 pixel).
+    mount_bounds = {}
+    for wanted_id in (175, 176, 177):
+        matched = next((item for item in items if int(item.get("id", -1)) == wanted_id), None)
+        if matched is None:
+            errors.append(f"missing head-mount regression fixture {wanted_id}")
+            continue
+        try:
+            bounds = single_root_model_y_bounds(matched)
+            mount_bounds[wanted_id] = bounds
+            if abs(bounds[0]) > 1.0:
+                errors.append(f"{wanted_id} {matched.get('name')}: head accessory bottom is {bounds[0]:.2f}px from mount baseline (expected ±1px)")
+        except Exception as exc:
+            errors.append(f"{wanted_id} {matched.get('name')}: mount envelope check failed: {exc}")
+
     print(f"Catalogue: {len(items)} models; types={dict(type_counts)}")
     print(f"Geometry: {total_bones} bones; {total_cubes} cubes; max depth={max_depth}; flat cubes={zero_thickness}")
-    print(f"Textures: {textures_ok}/{len(items)} PNG payloads; texture scale ratios={dict(texture_scales)}")
+    print(f"Textures: {textures_ok}/{len(items)} PNG payloads; CRC + IDAT decode passed; texture scale ratios={dict(texture_scales)}")
     print(f"UV: {uv_faces} face mappings checked; cubes without UV={uv_missing}")
     print(f"Animations: {animated_models} models; {animated_clips} clips; {animated_channels} channels; {keyframes} keyframes")
     print(f"Animation interpolation metadata: {catmullrom_keys} Catmull-Rom keys; {easing_keys} easing keys")
     print(f"Declared animation durations checked: {duration_checks}; keyframes past clip duration: 0")
     print(f"Transform records with finite values: {transforms_ok}/{len(items)}")
+    if mount_bounds:
+        print("Head accessory mount bottoms (px): " + ", ".join(f"{mid}={bounds[0]:.2f}" for mid, bounds in sorted(mount_bounds.items())))
     print(f"Invalid animation bone references: {invalid_animation_refs}; malformed channels: {invalid_channels}; invalid geometry values: {invalid_geometry_values}")
+    print("Java Catmull-Rom reference and Bedrock loop default: checked")
     if warnings:
         print(f"Warnings: {len(warnings)}")
         for warning in warnings[:20]:

@@ -82,10 +82,16 @@ let clips = 0;
 let channels = 0;
 let keyframes = 0;
 let samples = 0;
+let sourceSamples = 0;
+let paritySamples = 0;
 const errors = [];
 
 function ensure(condition, message) {
   if (!condition) errors.push(message);
+}
+function closeVec(a, b, epsilon = 1e-4) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 &&
+    a.every((value, i) => Number.isFinite(value) && Number.isFinite(b[i]) && Math.abs(value - b[i]) <= epsilon);
 }
 function channelKeyframes(raw) {
   if (Array.isArray(raw) || typeof raw === 'number') return 1;
@@ -139,9 +145,11 @@ for (const item of catalog.items) {
   for (const originalName of originalNames) {
     const normalizedName = originalName.toLowerCase();
     const clip = parsed[normalizedName];
+    const sourceClip = parsedSource[normalizedName];
     clips++;
     ensure(!!clip, `Model ${item.id} ${item.name}: source clip ${originalName} was dropped.`);
-    if (!clip) continue;
+    ensure(!!sourceClip, `Model ${item.id} ${item.name}: source-viewer clip ${originalName} was dropped.`);
+    if (!clip || !sourceClip) continue;
 
     const expectedAlias = context.alias(normalizedName);
     if (expectedAlias !== normalizedName) {
@@ -160,15 +168,25 @@ for (const item of catalog.items) {
         keyframes += channelKeyframes(rawFrames);
         for (const frame of parsedFrames) {
           latestTime = Math.max(latestTime, frame.time);
-          const exact = context.sample(clip, targetBone, frame.time, channelName, channelName === 'scale' ? [1, 1, 1] : [0, 0, 0]);
+          const fallback = channelName === 'scale' ? [1, 1, 1] : [0, 0, 0];
+          const exact = context.sample(clip, targetBone, frame.time, channelName, fallback);
+          const exactSource = sourceContext.sample(sourceClip, targetBone, frame.time, channelName, fallback);
           ensure(Array.isArray(exact) && exact.length === 3 && exact.every(Number.isFinite), `Model ${item.id}/${originalName}: invalid ${channelName} sample at ${frame.time}.`);
+          ensure(closeVec(exactSource, exact), `Model ${item.id}/${originalName}: source/bundled mismatch at ${channelName} key ${frame.time}.`);
           samples++;
+          sourceSamples++;
+          paritySamples++;
         }
         for (let i = 0; i + 1 < parsedFrames.length; i++) {
           const midpoint = (parsedFrames[i].time + parsedFrames[i + 1].time) / 2;
-          const value = context.sample(clip, targetBone, midpoint, channelName, channelName === 'scale' ? [1, 1, 1] : [0, 0, 0]);
+          const fallback = channelName === 'scale' ? [1, 1, 1] : [0, 0, 0];
+          const value = context.sample(clip, targetBone, midpoint, channelName, fallback);
+          const valueSource = sourceContext.sample(sourceClip, targetBone, midpoint, channelName, fallback);
           ensure(Array.isArray(value) && value.length === 3 && value.every(Number.isFinite), `Model ${item.id}/${originalName}: invalid midpoint ${channelName} sample at ${midpoint}.`);
+          ensure(closeVec(valueSource, value), `Model ${item.id}/${originalName}: source/bundled mismatch at ${channelName} midpoint ${midpoint}.`);
           samples++;
+          sourceSamples++;
+          paritySamples++;
         }
       }
     }
@@ -188,29 +206,45 @@ if (angel) {
   ensure(!names.has('pitchfork'), 'Angel: obsolete pitchfork track was not filtered.');
 }
 
-// Verify Catmull-Rom and pre/post handling with a synthetic known curve.
-const testFrames = context.frames({
+// Verify exact Catmull-Rom output, one-key pre/post behavior, and Bedrock loop modes
+// in both the editable source and the actual bundled launcher runtime.
+const testFrameData = {
   '0': { pre: [0, 0, 0], post: [0, 0, 0], lerp_mode: 'catmullrom' },
   '1': { pre: [0, 10, 0], post: [0, 10, 0], lerp_mode: 'catmullrom' },
   '2': { pre: [0, 0, 0], post: [0, 0, 0] }
-}, 'rotation');
-const synthetic = { length: 2, loop: false, tracks: { root: { rotation: testFrames } } };
-const curve = context.sample(synthetic, 'root', 0.5, 'rotation', [0, 0, 0]);
-ensure(curve.every(Number.isFinite), 'Catmull-Rom pre/post sample is not finite.');
-ensure(curve[1] > 0 && curve[1] < 10, 'Catmull-Rom pre/post interpolation did not interpolate between key values.');
-const oneKey = context.frames({ '1': { pre: [0, 0, 0], post: [0, 10, 0] } }, 'rotation');
-const oneKeyTrack = { length: 2, loop: false, tracks: { root: { rotation: oneKey } } };
-const beforeSingleKey = context.sample(oneKeyTrack, 'root', 0.5, 'rotation', [0, 0, 0]);
-const afterSingleKey = context.sample(oneKeyTrack, 'root', 1.5, 'rotation', [0, 0, 0]);
-ensure(beforeSingleKey[1] === 0 && afterSingleKey[1] === 10, 'Single-key pre/post switching is incorrect.');
+};
+function testSynthetic(runtime, label) {
+  const frames = runtime.frames(testFrameData, 'rotation');
+  const track = { length: 2, loop: false, tracks: { root: { rotation: frames } } };
+  const curve = runtime.sample(track, 'root', 0.5, 'rotation', [0, 0, 0]);
+  ensure(closeVec(curve, [0, 5.625, 0]), `${label}: Catmull-Rom expected [0,5.625,0], got ${JSON.stringify(curve)}.`);
+
+  const oneKey = runtime.frames({ '1': { pre: [0, 0, 0], post: [0, 10, 0] } }, 'rotation');
+  const oneKeyTrack = { length: 2, loop: false, tracks: { root: { rotation: oneKey } } };
+  const before = runtime.sample(oneKeyTrack, 'root', 0.5, 'rotation', [0, 0, 0]);
+  const after = runtime.sample(oneKeyTrack, 'root', 1.5, 'rotation', [0, 0, 0]);
+  ensure(closeVec(before, [0, 0, 0]) && closeVec(after, [0, 10, 0]), `${label}: single-key pre/post switching failed.`);
+
+  const hold = runtime.parse({animations:{hold:{loop:'hold_on_last_frame',animation_length:1,bones:{root:{rotation:{'0':[0,0,0],'1':[10,0,0]}}}}}}, 0).hold;
+  const looping = runtime.parse({animations:{loop:{loop:true,animation_length:1,bones:{root:{rotation:{'0':[0,0,0],'1':[10,0,0]}}}}}}, 0).loop;
+  ensure(hold && hold.loop === false, `${label}: Bedrock hold_on_last_frame was treated as looping.`);
+  ensure(looping && looping.loop === true, `${label}: boolean loop=true was not retained.`);
+  const held = runtime.sample(hold, 'root', 1.5, 'rotation', [0,0,0]);
+  ensure(closeVec(held, [10,0,0]), `${label}: hold_on_last_frame did not hold the final pose.`);
+  return {curve, before, after};
+}
+const bundledSynthetic = testSynthetic(context, 'Bundled launcher');
+const sourceSynthetic = testSynthetic(sourceContext, 'Launcher source');
+ensure(closeVec(bundledSynthetic.curve, sourceSynthetic.curve), 'Synthetic Catmull-Rom source/bundle results differ.');
+ensure(closeVec(bundledSynthetic.before, sourceSynthetic.before) && closeVec(bundledSynthetic.after, sourceSynthetic.after), 'Synthetic one-key source/bundle results differ.');
 
 console.log(`Animated models: ${animatedModels}; source clips: ${clips}; channels: ${channels}; source keyframes: ${keyframes}.`);
-console.log(`Runtime keyframe and midpoint samples checked: ${samples}; bundled/source parser parity: ${animatedModels}/${animatedModels} animated models.`);
+console.log(`Runtime keyframe/midpoint samples: ${samples}; source samples: ${sourceSamples}; direct parity samples: ${paritySamples}.`);
 console.log(`Preview rig built: ${totalBuiltBones} bones and ${totalBuiltCubes} cube meshes across ${catalog.items.length} models.`);
-console.log(`Catmull-Rom/pre-post sample: [${curve.map(v => v.toFixed(3)).join(', ')}]; single-key pre/post: ${beforeSingleKey[1]} -> ${afterSingleKey[1]}.`);
+console.log(`Exact Catmull-Rom: [${bundledSynthetic.curve.map(v => v.toFixed(3)).join(', ')}]; single-key pre/post: ${bundledSynthetic.before[1]} -> ${bundledSynthetic.after[1]}.`);
 if (errors.length) {
   console.error(`FAIL: ${errors.length} animation issue(s).`);
   for (const error of errors.slice(0, 60)) console.error(`  ${error}`);
   process.exit(1);
 }
-console.log('PASS: every animated catalogue model parses and samples through the bundled launcher runtime.');
+console.log('PASS: all catalogue models build; bundled/source animation samples match; interpolation and Bedrock loop edge cases pass.');

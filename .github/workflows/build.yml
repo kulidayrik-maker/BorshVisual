@@ -95,7 +95,7 @@ jobs:
           Copy-Item dist/BorshLauncher.exe release/BorshLauncher.exe
           Copy-Item launcher/mod/*.jar release/mod/
           @'
-          BorshVisual v25.4.7 Full Model Audit · Pulse Red & White · Minecraft 1.21.4
+          BorshVisual v25.4.8 Precision Audit · Pulse Red & White · Minecraft 1.21.4
           Use this BorshLauncher.exe only with the mod JAR from this same package.
           The launcher embeds the matching mod JAR and installs it into .minecraft/borsh/mods on launch. Borsh account login is required to play; registration is on the website after activation.
           Do not combine the EXE and mod JAR from different GitHub Actions runs.

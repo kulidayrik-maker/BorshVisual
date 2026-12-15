@@ -242,6 +242,7 @@ function parseBedrockFrames(channel,channelName=""){
     .filter(frame=>frame&&Number.isFinite(frame.time)&&frame.time>=0).sort((a,b)=>a.time-b.time);
 }
 function animationAlias(name){const key=String(name).toLowerCase();if(key.startsWith("animation.")){const dot=key.lastIndexOf(".");if(dot>"animation.".length&&dot<key.length-1)return key.slice(dot+1);}return key;}
+function animationLoops(value){return value===undefined||value===null?true:(value===true||String(value).toLowerCase()==="true");}
 function animationBoneAlias(itemId,name){const bone=String(name).toLowerCase();if(Number(itemId)===45){if(bone==="wing_structure2")return "upper_wing";if(bone==="wing_structure4")return "upper_wing2";if(bone==="pitchfork")return null;}return bone;}
 function parseBedrockAnimations(animationRoot,itemId){
   const source=animationRoot?.animations||{},result={};
@@ -257,7 +258,7 @@ function parseBedrockAnimations(animationRoot,itemId){
       if(Object.keys(boneTracks).length)tracks[boneName]=boneTracks;
     }
     if(Object.keys(tracks).length){
-      const declaredLength=Number(animation.animation_length)||0;let length=Math.max(declaredLength,latest);if(!(length>0))length=1;const track={length,loop:animation.loop!==false,tracks};
+      const declaredLength=Number(animation.animation_length)||0;let length=Math.max(declaredLength,latest);if(!(length>0))length=1;const track={length,loop:animationLoops(animation.loop),tracks};
       const fullName=name.toLowerCase();result[fullName]=track;
       const alias=animationAlias(fullName);if(alias!==fullName&&!result[alias])result[alias]=track;
     }
@@ -266,8 +267,8 @@ function parseBedrockAnimations(animationRoot,itemId){
 }
 function sampleBedrockTrack(track,boneName,time,channel="rotation",fallback=[0,0,0]){
   const frames=track?.tracks?.[boneName.toLowerCase()]?.[channel];if(!frames?.length)return fallback;
-  if(frames.length===1)return frames[0].value;
   const length=Math.max(.001,track.length),t=track.loop?((time%length)+length)%length:Math.min(time,length);
+  if(frames.length===1)return t<frames[0].time&&frames[0].preValue?frames[0].preValue:frames[0].value;
   let leftIndex=0,rightIndex=1,sample=t;
   if(t<frames[0].time){if(track.loop){leftIndex=frames.length-1;rightIndex=0;sample=t+length;}else return frames[0].preValue||frames[0].value;}
   else if(t>frames[frames.length-1].time){if(track.loop){leftIndex=frames.length-1;rightIndex=0;}else return frames[frames.length-1].value;}
@@ -281,7 +282,7 @@ function sampleBedrockTrack(track,boneName,time,channel="rotation",fallback=[0,0
     const prevIndex=leftIndex>0?leftIndex-1:(track.loop?frames.length-1:leftIndex);
     const nextIndex=rightIndex<frames.length-1?rightIndex+1:(track.loop?0:rightIndex);
     const p0=frames[prevIndex].value,p1=start,p2=finish,p3=frames[nextIndex].preValue||frames[nextIndex].value;
-    const a2=alpha*alpha,a3=a2;
+    const a2=alpha*alpha,a3=a2*alpha;
     return p1.map((v,i)=>.5*((2*v)+(-p0[i]+p2[i])*alpha+(2*p0[i]-5*v+4*p2[i]-p3[i])*a2+(-p0[i]+3*v-3*p2[i]+p3[i])*a3));
   }
   return start.map((v,i)=>v+(finish[i]-v)*alpha);
