@@ -4,118 +4,122 @@ import { PETS } from "./pets.js";
 import { createWings, animateWings, WING_STYLES } from "./wings.js";
 
 const ANIMS = {
-  idle: () => new IdleAnimation(),
-  walk: () => new WalkingAnimation(),
-  run: () => new RunningAnimation(),
-  wave: () => new WaveAnimation("right"),
-  fly: () => new FlyingAnimation(),
-  crouch: () => new CrouchAnimation(),
+  idle: () => new IdleAnimation(), walk: () => new WalkingAnimation(), run: () => new RunningAnimation(),
+  wave: () => new WaveAnimation("right"), fly: () => new FlyingAnimation(), crouch: () => new CrouchAnimation(),
 };
+let wingRig=null, wingIdx=-1, viewer=null, petGroup=null, petDef=null, petBorn=0, anchor={x:14,y:22};
+const geoms=new Map(), mats=new Map(), VOX=1.1;
+let activeModel=null, activeModelRig=null, activeModelBorn=0;
+function mat(color){if(!mats.has(color))mats.set(color,new THREE.MeshLambertMaterial({color,emissive:new THREE.Color(color).multiplyScalar(.45)}));return mats.get(color);}
+function buildPet(def){const g=new THREE.Group(),rows=def.grid,h=rows.length,w=Math.max(...rows.map(r=>r.length));if(!geoms.has("box"))geoms.set("box",new THREE.BoxGeometry(VOX*.98,VOX*.98,VOX*1.3));for(let y=0;y<h;y++)for(let x=0;x<rows[y].length;x++){const ch=rows[y][x];if(ch==="."||ch===" "||!def.pal[ch])continue;const m=new THREE.Mesh(geoms.get("box"),mat(def.pal[ch]));m.position.set((x-(w-1)/2)*VOX,((h-1)/2-y)*VOX,0);g.add(m);}return g;}
+function computeAnchor(){const box=new THREE.Box3().setFromObject(viewer.playerWrapper);anchor={x:box.max.x+3,y:box.max.y-8};}
+let lookOn=true;const look={nx:0,ny:0};const clampN=(v,a,b)=>Math.max(a,Math.min(b,v));
+addEventListener("pointermove",e=>{if(!viewer||!viewer.canvas)return;const r=viewer.canvas.getBoundingClientRect();if(!r.width)return;look.nx=clampN((e.clientX-(r.left+r.width/2))/Math.max(320,innerWidth/2),-1,1);look.ny=clampN((e.clientY-(r.top+r.height*.22))/Math.max(220,innerHeight/2),-1,1);});
+function lookTick(){if(!viewer||!lookOn||viewer.autoRotate)return;const head=viewer.playerObject.skin.head,w=viewer.playerWrapper;const base=wingRig?Math.PI+.42:-.45;w.rotation.y+=((base+look.nx*.3)-w.rotation.y)*.08;const yaw=wingRig?0:clampN(look.nx*.95-(w.rotation.y+.45)*.6,-1.05,1.05),pitch=clampN(look.ny*.6,-.55,.6);head.rotation.y+=(yaw-head.rotation.y)*.16;head.rotation.x+=(pitch-head.rotation.x)*.16;}
 
-let wingRig = null, wingIdx = -1;
-let viewer = null, petGroup = null, petDef = null, petBorn = 0, anchor = { x: 14, y: 22 };
-const geoms = new Map(), mats = new Map();
-const VOX = 1.1;
-
-function mat(color) {
-  if (!mats.has(color)) mats.set(color, new THREE.MeshLambertMaterial({ color, emissive: new THREE.Color(color).multiplyScalar(0.45) }));
-  return mats.get(color);
+// Bedrock geometry preview: model JSON and its Base64 texture are taken from the supplied Pulse bundle.
+const FACE_VERTS={
+  west:[3,2,0,1], east:[4,5,7,6], north:[2,4,6,0], south:[5,3,1,7], up:[3,5,4,2], down:[0,6,7,1]
+};
+function uvCorners(face,uv,tw,th){
+  if(!uv||!Array.isArray(uv.uv))return null;
+  const a=uv.uv,b=uv.uv_size||[1,1],u=a[0],v=a[1],w=b[0],h=b[1];
+  let pts=[[u,v],[u+w,v],[u+w,v+h],[u,v+h]];
+  const turns=(((Number(uv.uv_rotation)||0)%360)+360)%360/90;
+  for(let n=0;n<turns;n++)pts=[pts[1],pts[2],pts[3],pts[0]];
+  return pts.map(([x,y])=>[x/tw,1-y/th]);
 }
-
-function buildPet(def) {
-  const g = new THREE.Group();
-  const rows = def.grid, h = rows.length, w = Math.max(...rows.map(r => r.length));
-  if (!geoms.has("box")) geoms.set("box", new THREE.BoxGeometry(VOX * 0.98, VOX * 0.98, VOX * 1.3));
-  for (let y = 0; y < h; y++) for (let x = 0; x < rows[y].length; x++) {
-    const ch = rows[y][x];
-    if (ch === "." || ch === " " || !def.pal[ch]) continue;
-    const m = new THREE.Mesh(geoms.get("box"), mat(def.pal[ch]));
-    m.position.set((x - (w - 1) / 2) * VOX, ((h - 1) / 2 - y) * VOX, 0);
-    g.add(m);
+function cubeGeometry(cube,tw,th){
+  const o=cube.origin||[0,0,0],s=cube.size||[0,0,0],inf=Number(cube.inflate||0);
+  let x0=-(o[0]+s[0])-inf,x1=-o[0]+inf,y0=o[1]-inf,y1=o[1]+s[1]+inf,z0=o[2]-inf,z1=o[2]+s[2]+inf;
+  const p=[[x0,y0,z0],[x0,y0,z1],[x0,y1,z0],[x0,y1,z1],[x1,y1,z0],[x1,y1,z1],[x1,y0,z0],[x1,y0,z1]];
+  const pos=[],uvs=[],idx=[];let cursor=0;
+  const u=cube.uv;
+  for(const face of Object.keys(FACE_VERTS)){
+    let uv=null;
+    if(Array.isArray(u)){
+      // Pulse's bundle uses explicit per-face UV for almost every cube; this fallback gives legacy box UV a safe atlas mapping.
+      const x=u[0]||0,y=u[1]||0,w=Math.max(1,s[0]),h=Math.max(1,s[1]);
+      const rect=face==="north"?{uv:[x+w,y],uv_size:[s[2],s[1]]}:face==="south"?{uv:[x+w+s[2]+s[0],y],uv_size:[s[2],s[1]]}:face==="west"?{uv:[x,y],uv_size:[s[2],s[1]]}:face==="east"?{uv:[x+s[2]+s[0],y],uv_size:[s[2],s[1]]}:face==="up"?{uv:[x+s[2],y],uv_size:[s[0],s[2]]}:{uv:[x+s[2]+s[0],y],uv_size:[s[0],s[2]]};
+      uv=uvCorners(face,rect,tw,th);
+    }else if(u&&u[face])uv=uvCorners(face,u[face],tw,th);
+    if(!uv)continue;
+    const ids=FACE_VERTS[face];
+    for(let i=0;i<4;i++){const v=p[ids[i]];pos.push(v[0],v[1],v[2]);uvs.push(uv[i][0],uv[i][1]);}
+    idx.push(cursor,cursor+1,cursor+2,cursor,cursor+2,cursor+3);cursor+=4;
   }
-  return g;
+  const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));g.setAttribute("uv",new THREE.Float32BufferAttribute(uvs,2));g.setIndex(idx);g.computeVertexNormals();return g;
 }
-
-function computeAnchor() {
-  const box = new THREE.Box3().setFromObject(viewer.playerWrapper);
-  anchor = { x: box.max.x + 3, y: box.max.y - 8 };
+function vec3(v,sign=[1,1,1]){return new THREE.Vector3((v?.[0]||0)*sign[0],(v?.[1]||0)*sign[1],(v?.[2]||0)*sign[2]);}
+function buildBoneTree(geo,material,tw,th){
+  const bones=geo.bones||[],groups=new Map(),wingNodes=[],pivots=new Map();
+  const convertedPivot=p=>new THREE.Vector3(-(p?.[0]||0),p?.[1]||0,p?.[2]||0);
+  for(const bone of bones)pivots.set(bone.name,convertedPivot(bone.pivot||[0,0,0]));
+  for(const bone of bones){
+    const g=new THREE.Group();g.name=bone.name||"bone";const bp=pivots.get(bone.name)||new THREE.Vector3();
+    const parentPivot=bone.parent?pivots.get(bone.parent)||new THREE.Vector3():new THREE.Vector3();
+    g.position.copy(bp).sub(parentPivot);g.userData.bedrockPivot=bp.clone();
+    const rot=bone.rotation||[0,0,0];g.rotation.set(THREE.MathUtils.degToRad(-rot[0]),THREE.MathUtils.degToRad(-rot[1]),THREE.MathUtils.degToRad(rot[2]));
+    if(/wing|left|right|крыл/i.test(g.name))wingNodes.push(g);
+    for(const cube of bone.cubes||[]){
+      const cg=new THREE.Group(),cp=convertedPivot(cube.pivot||[0,0,0]);cg.position.copy(cp).sub(bp);
+      const cr=cube.rotation||[0,0,0];cg.rotation.set(THREE.MathUtils.degToRad(-cr[0]),THREE.MathUtils.degToRad(-cr[1]),THREE.MathUtils.degToRad(cr[2]));
+      const geom=cubeGeometry(cube,tw,th),origin=cube.origin||[0,0,0],size=cube.size||[0,0,0];
+      const center=new THREE.Vector3(-(origin[0]+size[0]/2),origin[1]+size[1]/2,origin[2]+size[2]/2);
+      center.sub(cp);
+      const mesh=new THREE.Mesh(geom,material);mesh.position.copy(center);mesh.frustumCulled=false;cg.add(mesh);g.add(cg);
+    }
+    groups.set(bone.name,g);
+  }
+  const root=new THREE.Group();
+  for(const bone of bones){const g=groups.get(bone.name),parent=bone.parent&&groups.get(bone.parent);(parent||root).add(g);}
+  root.userData.wingNodes=wingNodes;return root;
 }
-
-// Персонаж следит за курсором: голова и корпус поворачиваются к нему (как в Pulse Launcher).
-let lookOn = true;
-const look = { nx: 0, ny: 0 };
-const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
-addEventListener("pointermove", e => {
-  if (!viewer || !viewer.canvas) return;
-  const r = viewer.canvas.getBoundingClientRect();
-  if (!r.width) return;
-  look.nx = clampN((e.clientX - (r.left + r.width / 2)) / Math.max(320, innerWidth / 2), -1, 1);
-  look.ny = clampN((e.clientY - (r.top + r.height * 0.22)) / Math.max(220, innerHeight / 2), -1, 1);
-});
-function lookTick() {
-  if (!viewer || !lookOn || viewer.autoRotate) return;
-  const head = viewer.playerObject.skin.head, w = viewer.playerWrapper;
-  const base = wingRig ? Math.PI + 0.42 : -0.45;
-  w.rotation.y += ((base + look.nx * 0.3) - w.rotation.y) * 0.08;
-  const yaw = wingRig ? 0 : clampN(look.nx * 0.95 - (w.rotation.y + 0.45) * 0.6, -1.05, 1.05), pitch = clampN(look.ny * 0.6, -0.55, 0.6);
-  head.rotation.y += (yaw - head.rotation.y) * 0.16;
-  head.rotation.x += (pitch - head.rotation.x) * 0.16;
+function disposeModelRig(){
+  if(!activeModelRig)return;
+  const {root,texture,material,pet}=activeModelRig;
+  if(root.parent)root.parent.remove(root);
+  root.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
+  if(material)material.dispose();if(texture)texture.dispose();activeModelRig=null;
 }
-
-function tick(now) {
-  requestAnimationFrame(tick);
-  lookTick();
-  animateWings(wingRig, now);
-  if (!viewer || !petGroup) return;
-  const t = now / 1000;
-  const age = Math.min(1, (now - petBorn) / 450);
-  const pop = age < 1 ? 1 + 2.2 * Math.pow(age - 1, 3) + 1.2 * Math.pow(age - 1, 2) : 1;   // ease-out-back
-  petGroup.position.set(anchor.x + Math.sin(t * 0.9) * 2.2, anchor.y + Math.sin(t * 1.7) * 1.6, 7 + Math.cos(t * 0.9) * 3);
-  petGroup.rotation.y = Math.sin(t * 0.8) * 0.55;
-  petGroup.scale.setScalar(Math.max(0.001, pop));
+function setModelCosmetic(item){
+  activeModel=item||null;disposeModelRig();if(!viewer||!item||!item.model_json)return;
+  const requestedItem=item;
+  const mj=item.model_json, model=mj.model||{},geo=model["minecraft:geometry"]?.[0];if(!geo)return;
+  let texture=null, material=null;
+  try{if(mj.texture){texture=new THREE.TextureLoader().load("data:image/png;base64,"+mj.texture,loaded=>{if(activeModel!==requestedItem)loaded.dispose();});texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;texture.colorSpace=THREE.SRGBColorSpace;
+      if(mj.textureAnimation?.frameCount>1){const count=Math.max(1,Number(mj.textureAnimation.frameCount)||1);texture.repeat.y=1/count;texture.offset.y=1-1/count;}}
+    material=new THREE.MeshBasicMaterial({map:texture||null,color:texture?0xffffff:0xff7777,transparent:true,alphaTest:.02,side:THREE.DoubleSide,depthWrite:true});
+    const root=buildBoneTree(geo,material,geo.description?.texture_width||64,geo.description?.texture_height||64);
+    root.rotation.z=Math.PI;root.rotation.y+=THREE.MathUtils.degToRad(Number(mj.yaw||0));root.rotation.x+=THREE.MathUtils.degToRad(Number(mj.pitch||0));root.rotation.z+=THREE.MathUtils.degToRad(Number(mj.roll||0));
+    const scale=Number(mj.previewScale||mj.scale||1);root.scale.setScalar(Math.max(.05,Math.min(3,scale)));
+    const pos=Number(mj.pos||1),offset= new THREE.Vector3(Number(mj.x||0)*16,Number(mj.y||0)*16+Number(mj.previewY||0)*16,Number(mj.z||0)*16);
+    if(item.type==="pet"){
+      root.scale.multiplyScalar(.72);activeModelRig={root,texture,material,pet:true,textureAnimation:mj.textureAnimation||null};viewer.scene.add(root);root.position.set(anchor.x+4,anchor.y+1,7);activeModelBorn=performance.now();
+    }else{
+      const target=pos===2?viewer.playerObject.skin.head:viewer.playerObject.skin.body;
+      root.position.copy(offset);target.add(root);activeModelRig={root,texture,material,pet:false,textureAnimation:mj.textureAnimation||null};
+    }
+  }catch(err){console.warn("Borsh 3D cosmetic preview failed",err);if(material)material.dispose();if(texture)texture.dispose();}
+}
+function tick(now){
+  requestAnimationFrame(tick);lookTick();animateWings(wingRig,now);
+  if(petGroup){const t=now/1000,age=Math.min(1,(now-petBorn)/450),pop=age<1?1+2.2*Math.pow(age-1,3)+1.2*Math.pow(age-1,2):1;petGroup.position.set(anchor.x+Math.sin(t*.9)*2.2,anchor.y+Math.sin(t*1.7)*1.6,7+Math.cos(t*.9)*3);petGroup.rotation.y=Math.sin(t*.8)*.55;petGroup.scale.setScalar(Math.max(.001,pop));}
+  if(activeModelRig?.pet){const t=now/1000;activeModelRig.root.position.set(anchor.x+4+Math.sin(t*.8)*1.1,anchor.y+Math.sin(t*1.8)*1.2,7+Math.cos(t*.8)*1.3);activeModelRig.root.rotation.y=Math.sin(t*.7)*.4;}
+  if(activeModelRig?.textureAnimation&&activeModelRig.texture){const a=activeModelRig.textureAnimation,count=Math.max(1,Number(a.frameCount)||1),duration=Math.max(1,Number(a.frameTime)||5),frame=Math.floor(now/50/duration)%count;activeModelRig.texture.offset.y=1-(frame+1)/count;}
+  if(activeModelRig?.root?.userData?.wingNodes?.length){const t=now/1000;activeModelRig.root.userData.wingNodes.forEach((g,i)=>{g.rotation.z+=((Math.sin(t*3+i*Math.PI)*.06)-g.rotation.z)*.025;});}
 }
 requestAnimationFrame(tick);
 
-const API = {
+const API={
   PETS,
-  init(canvas, width, height) {
-    viewer = new SkinViewer({ canvas, width, height, fov: 32, zoom: 0.86, animation: ANIMS.idle() });
-    viewer.controls.enableZoom = false;
-    viewer.controls.enablePan = false;
-    viewer.playerWrapper.rotation.y = -0.45;
-    viewer.autoRotateSpeed = 0.6;
-    return viewer;
-  },
-  async setSkin(src, model) {
-    await viewer.loadSkin(src, { model: model || "auto-detect" });
-    computeAnchor();
-  },
-  setPet(id) {
-    if (petGroup) { viewer.scene.remove(petGroup); petGroup = null; }
-    petDef = PETS.find(p => p.id === id);
-    if (!petDef || !petDef.grid) return;
-    petGroup = buildPet(petDef);
-    petBorn = performance.now();
-    viewer.scene.add(petGroup);
-  },
-  setWings(idx) {
-    if (!viewer) return;
-    if (idx === wingIdx) return;
-    const body = viewer.playerObject.skin.body;
-    if (wingRig) { body.remove(wingRig); wingRig = null; }
-    wingIdx = idx;
-    viewer.zoom = idx >= 0 ? 0.6 : 0.86;
-    if (idx < 0) return;
-    wingRig = createWings(idx);
-    body.add(wingRig);
-  },
-  WING_STYLES: WING_STYLES.map(s => s.name),
-  model() { return viewer.playerObject.skin.modelType; },
-  setAnim(name) { lookOn = !name || name === "idle"; viewer.animation = (ANIMS[name] || ANIMS.idle)(); },
-  setSpin(on) { viewer.autoRotate = !!on; },
-  resize(w, h) { if (viewer) viewer.setSize(w, h); },
-  _debug() { return { anchor, box: new THREE.Box3().setFromObject(viewer.playerWrapper) }; },
+  init(canvas,width,height){viewer=new SkinViewer({canvas,width,height,fov:32,zoom:.86,animation:ANIMS.idle()});viewer.controls.enableZoom=false;viewer.controls.enablePan=false;viewer.playerWrapper.rotation.y=-.45;viewer.autoRotateSpeed=.6;return viewer;},
+  async setSkin(src,model){await viewer.loadSkin(src,{model:model||"auto-detect"});computeAnchor();if(activeModel)setModelCosmetic(activeModel);},
+  setPet(id){if(petGroup){viewer.scene.remove(petGroup);petGroup=null;}petDef=PETS.find(p=>p.id===id);if(!petDef||!petDef.grid)return;petGroup=buildPet(petDef);petBorn=performance.now();viewer.scene.add(petGroup);},
+  setWings(idx){if(!viewer)return;if(idx===wingIdx)return;const body=viewer.playerObject.skin.body;if(wingRig){body.remove(wingRig);wingRig=null;}wingIdx=idx;viewer.zoom=idx>=0?.6:.86;if(idx<0)return;wingRig=createWings(idx);body.add(wingRig);},
+  setModelCosmetic,clearModelCosmetic(){activeModel=null;disposeModelRig();},
+  WING_STYLES:WING_STYLES.map(s=>s.name),model(){return viewer.playerObject.skin.modelType;},
+  setAnim(name){lookOn=!name||name==="idle";viewer.animation=(ANIMS[name]||ANIMS.idle)();},setSpin(on){viewer.autoRotate=!!on;},resize(w,h){if(viewer)viewer.setSize(w,h);},
+  _debug(){return{anchor,box:new THREE.Box3().setFromObject(viewer.playerWrapper),model:activeModel?.name||null};}
 };
-
-window.BorshViewer = API;
-window.PETS = PETS;
+window.BorshViewer=API;window.PETS=PETS;

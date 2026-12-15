@@ -62,6 +62,10 @@ public class Hud {
         if (Config.ON[68]) indicator(c, w - 82, 95, "SNEAK", mc.player.isSneaking());
         if (Config.ON[64]) drawCrosshair(c, mc, w, h);
         if (Config.ON[87]) drawHotbarAnim(c, mc, w, h);
+        if (Config.ON[89]) drawInventoryHud(c, mc, w, h);
+        if (Config.ON[90]) drawTotemBar(c, mc, w, h);
+        if (Config.ON[91]) drawTntTimer(c, mc, w, h);
+        if (Config.ON[92]) drawHitCounter(c, mc, w, h);
         drawHitMarker(c, w, h, now());
         drawDamageFlash(c, w, h, now());
         if (Config.ON[15]) target(c, mc, w / 2 + 20 + Config.POS[2][0], h / 2 + 12 + Config.POS[2][1]);
@@ -252,6 +256,98 @@ public class Hud {
                 center ? (0xFF000000 | Config.color(59)) : 0xFFAAA5B5);
             c.fill(dx, y + 5, dx + 1, y + 8, center ? (0xFF000000 | Config.color(59)) : 0xFF6E5D5E);
         }
+    }
+
+
+    /** Compact 27-slot inventory panel inspired by Pulse HUD; uses the vanilla item renderer. */
+    private static void drawInventoryHud(DrawContext c, MinecraftClient mc, int w, int h) {
+        if (mc.player == null) return;
+        final int cell = 18, gap = 2, cols = 9, rows = 3;
+        final int panelW = cols * cell + (cols - 1) * gap + 14;
+        final int panelH = rows * cell + (rows - 1) * gap + 30;
+        final int x = Math.max(6, w - panelW - 8), y = Math.max(6, h / 2 - panelH / 2);
+        Draw.round(c, x, y, panelW, panelH, 8, 0xD9180F10);
+        Draw.round(c, x + 8, y + 7, 24, 2, 1, 0xFFFF5962);
+        c.drawTextWithShadow(mc.textRenderer, "INVENTORY", x + 8, y + 13, 0xFFF4EEEE);
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                int slot = 9 + row * cols + col;
+                int sx = x + 7 + col * (cell + gap), sy = y + 25 + row * (cell + gap);
+                Draw.round(c, sx, sy, cell, cell, 3, 0xB52A2021);
+                var stack = mc.player.getInventory().getStack(slot);
+                if (!stack.isEmpty()) {
+                    c.drawItem(stack, sx + 1, sy + 1);
+                    c.drawStackOverlay(mc.textRenderer, stack, sx + 1, sy + 1);
+                }
+            }
+        }
+    }
+
+
+    /** Pulse-inspired totem counter bar using vanilla item rendering. */
+    private static void drawTotemBar(DrawContext c, MinecraftClient mc, int w, int h) {
+        if (mc.player == null) return;
+        int count = 0;
+        // Count the 36 main inventory slots, then offhand separately (PlayerInventory's
+        // combined list can already include offhand in this Minecraft version).
+        for (int i = 0; i < 36; i++) {
+            var stack = mc.player.getInventory().getStack(i);
+            if (stack.isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING)) count += stack.getCount();
+        }
+        var off = mc.player.getOffHandStack();
+        if (off.isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING)) count += off.getCount();
+        int boxW = 48, boxH = 26, x = w - boxW - 8, y = h - 112;
+        Draw.round(c, x, y, boxW, boxH, 6, 0xD9180F10);
+        if (count > 0) {
+            var icon = new net.minecraft.item.ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING);
+            c.drawItem(icon, x + 4, y + 4);
+        }
+        c.drawTextWithShadow(mc.textRenderer, "x" + count, x + 24, y + 9, count > 0 ? 0xFFFFB8BA : 0xFF998889);
+    }
+
+    private static void drawTntTimer(DrawContext c, MinecraftClient mc, int w, int h) {
+        if (mc.player == null || mc.world == null) return;
+        int minFuse = Integer.MAX_VALUE, count = 0;
+        var area = mc.player.getBoundingBox().expand(8.0);
+        for (var tnt : mc.world.getEntitiesByClass(net.minecraft.entity.TntEntity.class, area, net.minecraft.entity.TntEntity::isAlive)) {
+            if (mc.player.squaredDistanceTo(tnt) > 64.0) continue;
+            count++;
+            minFuse = Math.min(minFuse, tnt.getFuse());
+        }
+        if (count == 0) return;
+        float seconds = Math.max(0, minFuse) / 20.0f;
+        int x = w / 2 - 54, y = 52;
+        int pulse = (int) (18 + 10 * (0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 95.0)));
+        Draw.round(c, x, y, 108, 27, 7, 0xD9180F10);
+        c.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.TNT), x + 5, y + 5);
+        String timer = String.format(java.util.Locale.ROOT, "%.1f s", seconds) + (count > 1 ? "  x" + count : "");
+        c.drawTextWithShadow(mc.textRenderer, timer, x + 27, y + 9, 0xFFFF0000 | (pulse << 8) | 0x55);
+    }
+
+    private static java.util.UUID hitCounterTarget;
+    private static int hitCounter;
+    private static long hitCounterAt;
+
+    public static void registerHit(net.minecraft.entity.Entity target) {
+        if (!(target instanceof net.minecraft.entity.LivingEntity living) || !living.isAlive()) return;
+        long now = System.currentTimeMillis();
+        java.util.UUID id = living.getUuid();
+        if (id.equals(hitCounterTarget) && now - hitCounterAt <= 4000L) hitCounter++;
+        else { hitCounterTarget = id; hitCounter = 1; }
+        hitCounterAt = now;
+    }
+
+    private static void drawHitCounter(DrawContext c, MinecraftClient mc, int w, int h) {
+        if (hitCounter <= 0) return;
+        long age = System.currentTimeMillis() - hitCounterAt;
+        if (age > 1800L) { hitCounter = 0; hitCounterTarget = null; return; }
+        float alpha = Math.max(0.0f, 1.0f - age / 1800.0f);
+        int color = withAlpha(Config.color(92), alpha);
+        String label = "HIT  x" + hitCounter;
+        int textW = mc.textRenderer.getWidth(label);
+        int x = w / 2 - textW / 2 - 12, y = h / 2 + 34;
+        Draw.round(c, x, y, textW + 24, 21, 7, withAlpha(0xFF170E0F, alpha * .92f));
+        c.drawCenteredTextWithShadow(mc.textRenderer, label, w / 2, y + 7, color);
     }
 
     private static void drawArmorDurability(DrawContext c, MinecraftClient mc, int w, int h) {

@@ -1,4 +1,4 @@
-# BorshVisual v24.4 — GitHub upload package
+# BorshVisual v25.0 — GitHub upload package
 
 This folder combines the current project with the site account-download button, the configured public URLs, and the FunPay key generator recovery fixes.
 
@@ -21,3 +21,8 @@ The generator saves plaintext keys locally before sending them to the Worker. Ke
 ## GitHub Desktop
 
 Use this folder as the project contents for your existing local repository. Copy/replace its contents into the repository directory, review the changed files in GitHub Desktop, and commit/push. Do not add generated key files, `.env`, or `.dev.vars`.
+
+
+## v25 — Discord Presence и HUD
+
+Для Discord Rich Presence см. `DISCORD-RICH-PRESENCE-SETUP-RU.md`. Создай GitHub Actions variable `BORSH_DISCORD_APP_ID`, затем пересобери лаунчер. Список перенесённых и ещё адаптируемых систем Pulse см. `PULSE-MIGRATION-v25-RU.md`.

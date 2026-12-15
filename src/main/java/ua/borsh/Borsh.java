@@ -39,6 +39,8 @@ public class Borsh implements ClientModInitializer {
             KillEffects.setSelected(killIndex(selected));
         } catch (java.io.IOException e) { KillEffects.setEnabled(false); }
         Config.load();
+        DiscordPresence.start();
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> DiscordPresence.stop());
         Cosmetics.load();
         Friends.load();
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Emotes.leave());
@@ -64,6 +66,7 @@ public class Borsh implements ClientModInitializer {
 
         AttackEntityCallback.EVENT.register((player, world, hand, e, hit) -> {
             if (world.isClient && Config.ON[31]) Hud.hitMarker();
+            if (world.isClient && Config.ON[92]) Hud.registerHit(e);
             if (world.isClient && Config.ON[46] && player.fallDistance > 0.1f && !player.isOnGround()) particleBurst(world, e.getX(), e.getY()+e.getHeight()*.5, e.getZ(), net.minecraft.particle.ParticleTypes.CRIT, 12);
             if (world.isClient && Config.ON[57]) particleBurst(world, e.getX(), e.getY()+e.getHeight()*.5, e.getZ(), net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK, 18);
             if (world.isClient && Config.ON[5]) for (int i = 0; i < (Config.ON[34] ? 2 : 5) + (int) (Config.VAL[5] * (Config.ON[34] ? 8 : 45)); i++) {
@@ -78,6 +81,8 @@ public class Borsh implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            DiscordPresence.tick(mc);
+            ModelCosmetics.tick(mc);
             // Right Shift is handled by KeyboardMenuMixin for every screen, including focused text inputs.
             while (menu.wasPressed()) { }
             while (partyMarker.wasPressed()) {

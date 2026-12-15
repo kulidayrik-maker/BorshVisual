@@ -1,2 +1,4 @@
 pywebview>=5.3
 minecraft-launcher-lib>=8.0,<9
+
+pypresence>=4.5.0,<5

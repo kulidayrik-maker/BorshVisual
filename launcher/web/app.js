@@ -43,7 +43,7 @@ let api = null, S = null, started = false, busy = false, toastTimer = 0;
 
 /* ───────── демо-бэкенд (когда открыто не в лаунчере) ───────── */
 const mock = (() => {
-  const st = { nick: "Borsh", pet: 1, cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
+  const st = { nick: "Borsh", pet: 1, cosmetic: 0, model_cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
   const ok = v => new Promise(r => setTimeout(() => r(v), 60));
   return {
     init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "1.8.2-v23.5", skin: window.DEFAULT_SKIN, model: "auto-detect",
@@ -70,7 +70,7 @@ const mock = (() => {
     add_profile: n => ok({ok:false,error:"Добавление профилей доступно в приложении."}),
     select_profile: n => ok({ok:false,error:"Переключение профилей доступно в приложении."}),
     remove_profile: n => ok({ok:false,error:"Удаление профилей доступно в приложении."}),
-    set_pet: i => ok(st.pet = i), set_cosmetic: i => ok(st.cosmetic = i), set_kill_effect: v => ok(st.kill_effect = v), preview_kill_effect: () => ok(true), set_ram: g => ok(st.ram = g),
+    set_pet: i => ok(st.pet = i), set_cosmetic: i => ok(st.cosmetic = i), set_model_cosmetic: i => ok(st.model_cosmetic = i), set_kill_effect: v => ok(st.kill_effect = v), preview_kill_effect: () => ok(true), set_ram: g => ok(st.ram = g),
     pick_skin: () => ok({ ok: false, cancelled: true }),
     fetch_skin: () => ok({ ok: false, error: "В демо-режиме недоступно" }),
     friends: () => ok({ ok: true, friends: [...st.friends] }),
@@ -245,28 +245,54 @@ function syncWings() {
   }
 }
 let catalogFilter = "all", modFilter = "all", catalogSelected = 0;
-function renderCatalog() {
-  const grid = $("#catalogGrid"); if (!grid) return;
-  let items = COSMETICS.filter(x => {
-    const q = ($("#cosmeticSearch")?.value || "").trim().toLowerCase();
-    const categoryOk = catalogFilter === "all" || x.category === catalogFilter || (catalogFilter === "trail" && [4,5].includes(x.id));
-    return categoryOk && (!q || (x.name+" "+x.desc).toLowerCase().includes(q));
+let pulseModelItems = [], pulseModelsLoaded = false, modelCatalogSelected = 0;
+const MODEL_CATEGORY = {wings:"Крылья",hat:"Головные аксессуары",bodywear:"Рюкзаки и аксессуары",pet:"Питомцы"};
+const MODEL_ICON = {wings:"🪽",hat:"👑",bodywear:"🎒",pet:"🐾"};
+async function loadPulseModelCatalog(){
+  if(pulseModelsLoaded)return pulseModelItems;
+  try{
+    const response=await fetch("assets/cosmetics/pulse-model-catalog.json",{cache:"no-store"});
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    const data=await response.json();
+    pulseModelItems=Array.isArray(data.items)?data.items:[];
+    pulseModelsLoaded=true;
+    if(!modelCatalogSelected&&S?.model_cosmetic)modelCatalogSelected=Number(S.model_cosmetic)||0;
+    if(modelCatalogSelected){const saved=pulseModelItems.find(x=>x.id===modelCatalogSelected);if(saved)BorshViewer.setModelCosmetic(saved);}
+    return pulseModelItems;
+  }catch(error){console.error("Pulse model catalog unavailable",error);toast("Каталог 3D-моделей", "Не удалось загрузить каталог моделей.", true);return [];}
+}
+function modelCosmeticDescription(item){return `${MODEL_CATEGORY[item.type]||"3D-косметика"} · автор: ${item.author||"не указан"}`;}
+function renderCatalog(){
+  const grid=$("#catalogGrid");if(!grid)return;
+  loadPulseModelCatalog().then(()=>{
+    const q=( $("#cosmeticSearch")?.value||"").trim().toLocaleLowerCase("ru");
+    let items=pulseModelItems.filter(x=>(catalogFilter==="all"||x.type===catalogFilter)&&(!q||(x.name+" "+(x.author||"")).toLocaleLowerCase("ru").includes(q)));
+    if($("#cosmeticSort")?.value==="az")items.sort((a,b)=>a.name.localeCompare(b.name,"ru"));
+    const activeId=Number(S?.model_cosmetic||0);
+    $("#catalogCount").textContent=`${items.length} / ${pulseModelItems.length} моделей`;
+    grid.innerHTML=items.map(x=>`<button class="cosmetic-card model-card${x.id===activeId?" equipped":""}${x.id===modelCatalogSelected?" focused":""}" data-model-id="${x.id}"><span class="model-card-art">${MODEL_ICON[x.type]||"◆"}</span><span class="cosmetic-card-meta"><span class="model-card-type">${escapeHtml(MODEL_CATEGORY[x.type]||x.type)}</span><span class="cosmetic-unlocked">3D MODEL</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.author||"Автор не указан")}</small><span class="cosmetic-card-foot">${x.id===activeId?"✓ Надето":"Примерить"}<i>›</i></span></button>`).join("")||`<div class="empty-state">Ничего не найдено. Попробуй другой запрос.</div>`;
+    $$(".model-card",grid).forEach(b=>b.onclick=()=>{modelCatalogSelected=Number(b.dataset.modelId);updateCatalogPreview();renderCatalog();});
+    if(!modelCatalogSelected&&items.length)modelCatalogSelected=items[0].id;
+    updateCatalogPreview();
   });
-  if ($("#cosmeticSort")?.value === "az") items.sort((a,b) => a.name.localeCompare(b.name,"ru"));
-  $("#catalogCount").textContent = `${items.length} предметов`;
-  grid.innerHTML = items.map(x => `<button class="cosmetic-card${x.id===S.cosmetic?" equipped":""}${x.id===catalogSelected?" focused":""}" data-id="${x.id}"><span class="cosmetic-art art-${x.id}"><img src="${x.asset}" alt="" draggable="false"></span><span class="cosmetic-card-meta"><span class="cosmetic-rarity">${x.rarity}</span><span class="cosmetic-unlocked">БЕСПЛАТНО</span></span><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.desc)}</small><span class="cosmetic-card-foot">${x.id===S.cosmetic?"✓ Надето":"Надеть"}<i>›</i></span></button>`).join("") || `<div class="empty-state">Ничего не найдено. Попробуй изменить запрос.</div>`;
-  $$(".cosmetic-card",grid).forEach(b=>b.onclick=()=>{catalogSelected=+b.dataset.id;updateCatalogPreview();renderCatalog();});
-  updateCatalogPreview();
 }
-function updateCatalogPreview() {
-  const item=COSMETICS.find(x=>x.id===catalogSelected)||COSMETICS[0];
-  $("#catalogSelectedName").textContent=item.name; $("#catalogSelectedDesc").textContent=item.desc;
-  $("#catalogSelectedState").textContent=item.id===S.cosmetic?"Уже активно":"Готово к применению";
-  $("#catalogApply").textContent=item.id===S.cosmetic?"Уже применено":"Применить косметику";
-  $("#catalogApply").disabled=item.id===S.cosmetic;
-  syncWings();
-  $("#catalogApply").onclick=async()=>{S.cosmetic=item.id;await api.set_cosmetic(item.id);renderCosmetics();renderCatalog();toast("Косметика применена",item.name);};
+function updateCatalogPreview(){
+  const item=pulseModelItems.find(x=>x.id===modelCatalogSelected);
+  const activeId=Number(S?.model_cosmetic||0);
+  if(!item){$("#catalogSelectedName").textContent="Выбери модель";$("#catalogSelectedDesc").textContent="Загружаем каталог 3D-косметики…";return;}
+  $("#catalogSelectedName").textContent=item.name;
+  $("#catalogSelectedDesc").textContent=modelCosmeticDescription(item);
+  $("#catalogSelectedState").textContent=item.id===activeId?"Уже выбрана в лаунчере":"3D-модель загружена для примерки";
+  $("#catalogApply").textContent=item.id===activeId?"Уже выбрано":"Надеть в игре";
+  $("#catalogApply").disabled=item.id===activeId;
+  if(window.BorshViewer?.setModelCosmetic)BorshViewer.setModelCosmetic(item);
+  $("#catalogApply").onclick=async()=>{
+    const result=await api.set_model_cosmetic(item.id);
+    if(result&&result.ok===false)return toast("Не удалось применить косметику",result.error||"",true);
+    S.model_cosmetic=item.id;renderCatalog();toast("Косметика сохранена",`${item.name}. Она будет загружена модом при запуске Minecraft.`);
+  };
 }
+
 async function renderProfile() {
   const borshAuth=api.account_status?await api.account_status():{authenticated:false,username:""};
   const borshName=$("#borshAccountName"), borshCode=$("#borshAccountToken");

@@ -1077,3 +1077,12 @@ img.instance-logo.bv-emblem{width:42px;height:42px}
 .hf-row{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:11px}.hf-row span{width:24px;height:24px;display:grid;place-items:center;border-radius:8px;background:linear-gradient(145deg,#f0414d,#c91f2d);font-weight:800;font-size:11px}
 .hf-open{width:100%;padding:8px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:#d9ced0;font-size:11px;cursor:pointer;transition:.15s}.hf-open:hover{background:#e32936;border-color:transparent;color:#fff}
 .app:not([data-view=home]) .home-friends{display:none}
+
+/* Imported Pulse 3D model catalogue — Borsh red/white theme */
+.model-card-art{width:100%;height:84px;display:grid;place-items:center;margin-bottom:8px;border-radius:6px;background:radial-gradient(circle at 50% 45%,#e8555c28,transparent 68%),linear-gradient(145deg,#241718,#120e0f);font-size:38px;color:#ff9da2;text-shadow:0 0 18px #ff626a55;position:relative;overflow:hidden}
+.model-card-art:after{content:"";position:absolute;inset:auto 18% 7px;height:7px;border-radius:50%;background:#ff626a25;filter:blur(7px)}
+.model-card-type{font-size:8px;font-weight:800;letter-spacing:.7px;color:#ff999f;text-transform:uppercase}
+.cosmetic-card.model-card{min-height:180px}
+.cosmetic-card.model-card .cosmetic-card-foot{color:#ffa0a5}
+.cosmetic-card.model-card.equipped:after{content:"ВЫБРАНО"}
+.catalog-source-note{font-size:9px;color:#9a8587;margin:4px 0 12px}
