@@ -3840,9 +3840,56 @@ void main() {
 var hModelItem=null,hModelRig=null,hModelTexture=null,hModelMaterial=null,hModelPet=false,hModelBorn=0;
 var hFaceOrder=["east","west","up","down","south","north"];
 function hModelClear(){if(!hModelRig||!We)return;if(hModelRig.parent)hModelRig.parent.remove(hModelRig);hModelRig.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose()});if(hModelMaterial)hModelMaterial.dispose();if(hModelTexture)hModelTexture.dispose();hModelRig=null;hModelTexture=null;hModelMaterial=null;hModelPet=false}
-function hUv(face,def,tw,th){if(!def||!def.uv)return null;var a=def.uv,b=def.uv_size||[1,1],u=Number(a[0]||0),v=Number(a[1]||0),w=Number(b[0]||1),h=Number(b[1]||1),p=[[u,v],[u+w,v],[u+w,v+h],[u,v+h]],turn=((Number(def.uv_rotation)||0)%360+360)%360/90;for(var n=0;n<turn;n++)p=[p[3],p[0],p[1],p[2]];return p.map(q=>[q[0]/tw,1-q[1]/th])}
-function hCubeGeo(c,tw,th){var o=c.origin||[0,0,0],z=c.size||[0,0,0],uv=c.uv||{},g=new qe(Math.max(.001,z[0]+2*(c.inflate||0)),Math.max(.001,z[1]+2*(c.inflate||0)),Math.max(.001,z[2]+2*(c.inflate||0))),a=g.attributes.uv;for(var f=0;f<6;f++){var name=hFaceOrder[f],d=Array.isArray(uv)?null:uv[name],p=hUv(name,d,tw,th);if(!p)continue;var base=f*8;for(var k=0;k<4;k++){a.array[base+k*2]=p[k][0];a.array[base+k*2+1]=p[k][1]}}a.needsUpdate=true;return g}
-function hModelBuildBones(geo,material,tw,th){var bones=geo.bones||[],groups=new Map(),root=new Ye(),wing=[];for(var b of bones){var g=new Ye(),p=b.pivot||[0,0,0],r=b.rotation||[0,0,0];g.name=b.name||"bone";g.position.set(-p[0],p[1],p[2]);g.rotation.set(-r[0]*Math.PI/180,-r[1]*Math.PI/180,r[2]*Math.PI/180);if(/wing|left|right|крыл/i.test(g.name))wing.push(g);for(var c of b.cubes||[]){var cp=c.pivot||[0,0,0],cr=c.rotation||[0,0,0],cg=new Ye(),sz=c.size||[0,0,0],org=c.origin||[0,0,0];cg.position.set(-cp[0],cp[1],cp[2]);cg.rotation.set(-cr[0]*Math.PI/180,-cr[1]*Math.PI/180,cr[2]*Math.PI/180);var mesh=new ze(hCubeGeo(c,tw,th),material);mesh.position.set(-(org[0]+sz[0]/2),org[1]+sz[1]/2,org[2]+sz[2]/2);mesh.position.x+=cp[0];mesh.position.y-=cp[1];mesh.position.z-=cp[2];cg.add(mesh);g.add(cg)}groups.set(b.name,g)}for(var b of bones){var g=groups.get(b.name),par=b.parent&&groups.get(b.parent);(par||root).add(g)}root.userData.hWings=wing;return root}
+function hUv(face,def,tw,th){if(!def||!def.uv)return null;var a=def.uv,b=def.uv_size||[1,1],u=Number(a[0]||0),v=Number(a[1]||0),w=Number(b[0]||1),h=Number(b[1]||1),p=[[u,v],[u+w,v],[u+w,v+h],[u,v+h]],turn=((Number(def.uv_rotation)||0)%360+360)%360/90;for(var n=0;n<turn;n++)p=[p[1],p[2],p[3],p[0]];return p.map(q=>[q[0]/tw,1-q[1]/th])}
+function hCubeGeo(c,tw,th){
+  var size=c.size||[0,0,0],inflate=Number(c.inflate||0),uv=c.uv||{};
+  var g=new qe(Math.max(.001,size[0]+2*inflate),Math.max(.001,size[1]+2*inflate),Math.max(.001,size[2]+2*inflate));
+  var attr=g.attributes.uv,sourceIndex=g.index.array,indices=[];
+  for(var f=0;f<6;f++){
+    var face=hFaceOrder[f],def=null;
+    if(Array.isArray(uv)){
+      var x=uv[0]||0,y=uv[1]||0,w=Math.max(1,size[0]),h=Math.max(1,size[1]);
+      var rect=face==="north"?{uv:[x+w,y],uv_size:[size[2],size[1]]}:
+        face==="south"?{uv:[x+w+size[2]+size[0],y],uv_size:[size[2],size[1]]}:
+        face==="west"?{uv:[x,y],uv_size:[size[2],size[1]]}:
+        face==="east"?{uv:[x+size[2]+size[0],y],uv_size:[size[2],size[1]]}:
+        face==="up"?{uv:[x+size[2],y],uv_size:[size[0],size[2]]}:
+        {uv:[x+size[2]+size[0],y],uv_size:[size[0],size[2]]};
+      def=rect;
+    }else def=uv[face];
+    var pts=hUv(face,def,tw,th);
+    // Pulse/Bedrock geometry intentionally omits faces with no UV. Leaving
+    // BoxGeometry's default full-atlas UVs on those faces causes huge striped planes.
+    if(!pts)continue;
+    var base=f*8;
+    for(var k=0;k<4;k++){attr.array[base+k*2]=pts[k][0];attr.array[base+k*2+1]=pts[k][1];}
+    for(var q=0;q<6;q++)indices.push(sourceIndex[f*6+q]);
+  }
+  g.clearGroups();g.setIndex(indices);attr.needsUpdate=true;return g;
+}
+function hModelBuildBones(geo,material,tw,th){
+  var bones=geo.bones||[],groups=new Map(),root=new Ye(),wing=[],pivots=new Map();
+  var converted=function(p){return[-(p&&p[0]||0),p&&p[1]||0,p&&p[2]||0]};
+  for(var bone of bones)pivots.set(bone.name,converted(bone.pivot||[0,0,0]));
+  for(var bone of bones){
+    var g=new Ye(),bp=pivots.get(bone.name)||[0,0,0],pp=bone.parent?(pivots.get(bone.parent)||[0,0,0]):[0,0,0];
+    g.name=bone.name||"bone";g.position.set(bp[0]-pp[0],bp[1]-pp[1],bp[2]-pp[2]);
+    var rot=bone.rotation||[0,0,0];g.rotation.set(-rot[0]*Math.PI/180,-rot[1]*Math.PI/180,rot[2]*Math.PI/180);
+    if(/wing|left|right|крыл/i.test(g.name))wing.push(g);
+    for(var cube of bone.cubes||[]){
+      var cp=converted(cube.pivot||[0,0,0]),cr=cube.rotation||[0,0,0],cg=new Ye();
+      cg.position.set(cp[0]-bp[0],cp[1]-bp[1],cp[2]-bp[2]);
+      cg.rotation.set(-cr[0]*Math.PI/180,-cr[1]*Math.PI/180,cr[2]*Math.PI/180);
+      var size=cube.size||[0,0,0],org=cube.origin||[0,0,0];
+      var mesh=new ze(hCubeGeo(cube,tw,th),material);
+      mesh.position.set(-(org[0]+size[0]/2)-cp[0],org[1]+size[1]/2-cp[1],org[2]+size[2]/2-cp[2]);
+      mesh.frustumCulled=false;cg.add(mesh);g.add(cg);
+    }
+    groups.set(bone.name,g);
+  }
+  for(var bone of bones){var child=groups.get(bone.name),parent=bone.parent&&groups.get(bone.parent);(parent||root).add(child);}
+  root.userData.hWings=wing;return root;
+}
 function hModelRender(){hModelClear();if(!We||!hModelItem||!hModelItem.model_json)return;var requestedItem=hModelItem;try{var mj=requestedItem.model_json,geo=mj.model&&mj.model["minecraft:geometry"]&&mj.model["minecraft:geometry"][0];if(!geo)return;var img=new Image();img.onload=()=>{try{if(hModelItem!==requestedItem)return;var tex=new St();tex.image=img;tex.needsUpdate=true;tex.magFilter=1003;tex.minFilter=1003;tex.flipY=true;var material=new Xs({map:tex,transparent:true,alphaTest:.02,side:2,depthWrite:true});var rig=hModelBuildBones(geo,material,(geo.description&&geo.description.texture_width)||64,(geo.description&&geo.description.texture_height)||64);rig.rotation.z=Math.PI+(Number(mj.roll)||0)*Math.PI/180;rig.rotation.y+=(Number(mj.yaw)||0)*Math.PI/180;rig.rotation.x+=(Number(mj.pitch)||0)*Math.PI/180;var scale=Math.max(.05,Math.min(3,Number(mj.previewScale||mj.scale||1)));rig.scale.setScalar(scale);var pos=Number(mj.pos||1);if(hModelItem.type==="pet"){rig.scale.multiplyScalar(.72);We.scene.add(rig);rig.position.set(Pr.x+4,Pr.y+1,7);hModelPet=true}else{var target=pos===2?We.playerObject.skin.head:We.playerObject.skin.body;rig.position.set((Number(mj.x)||0)*16,((Number(mj.y)||0)+(Number(mj.previewY)||0))*16,(Number(mj.z)||0)*16);target.add(rig);hModelPet=false}hModelRig=rig;hModelTexture=tex;hModelMaterial=material;hModelBorn=performance.now()}catch(err){console.warn("Borsh model preview",err)}};img.onerror=()=>{if(hModelItem===requestedItem)console.warn("Borsh model texture failed",requestedItem.name)};img.src="data:image/png;base64,"+mj.texture}catch(err){console.warn("Borsh model geometry failed",err)}}
 var currentModelToken=null;
 function hModelSet(item){hModelItem=item||null;hModelRender()}

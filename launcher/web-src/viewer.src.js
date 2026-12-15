@@ -31,7 +31,10 @@ function uvCorners(face,uv,tw,th){
 }
 function cubeGeometry(cube,tw,th){
   const o=cube.origin||[0,0,0],s=cube.size||[0,0,0],inf=Number(cube.inflate||0);
-  let x0=-(o[0]+s[0])-inf,x1=-o[0]+inf,y0=o[1]-inf,y1=o[1]+s[1]+inf,z0=o[2]-inf,z1=o[2]+s[2]+inf;
+  // Geometry is LOCAL to the cube center. buildBoneTree positions each cube
+  // at (origin + size/2) relative to its bone pivot; absolute coordinates here
+  // would apply origin twice and stretch the preview across the whole canvas.
+  let x0=-s[0]/2-inf,x1=s[0]/2+inf,y0=-s[1]/2-inf,y1=s[1]/2+inf,z0=-s[2]/2-inf,z1=s[2]/2+inf;
   const p=[[x0,y0,z0],[x0,y0,z1],[x0,y1,z0],[x0,y1,z1],[x1,y1,z0],[x1,y1,z1],[x1,y0,z0],[x1,y0,z1]];
   const pos=[],uvs=[],idx=[];let cursor=0;
   const u=cube.uv;
