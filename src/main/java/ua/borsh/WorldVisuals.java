@@ -52,7 +52,12 @@ public final class WorldVisuals {
         // A selected catalogue item is the only wearable slot: do not stack the legacy
         // procedural hat, wings, cape or head halo on top of it.
         boolean importedCosmeticEquipped = ModelCosmetics.isEquipped();
-        boolean wearableSlotOccupied = importedCosmeticEquipped || Borsh.pet > 0 || Borsh.cosmetic > 0;
+        boolean legacyPetEquipped = Borsh.pet > 0;
+        boolean legacyEffectEquipped = Borsh.cosmetic > 0;
+        boolean legacyWingsEquipped = Cosmetics.wingsEnabled
+            && !importedCosmeticEquipped && !legacyPetEquipped && !legacyEffectEquipped;
+        boolean wearableSlotOccupied = importedCosmeticEquipped || legacyPetEquipped
+            || legacyEffectEquipped || legacyWingsEquipped;
         MatrixStack.Entry entry = matrices.peek();
         VertexConsumer lines = provider.getBuffer(RenderLayer.getLines());
 
@@ -62,7 +67,7 @@ public final class WorldVisuals {
         }
         if (thirdPerson && !wearableSlotOccupied && Config.ON[8]) drawChinaHat(lines, entry, player.getX(), player.getY()+player.getHeight()+.12,
             player.getZ(), player.age, Config.color(8), segments, Config.VAL[8]);
-        if (thirdPerson && !wearableSlotOccupied && Cosmetics.wingsEnabled) drawWings(lines, entry, player.getX(), player.getY(), player.getZ(),
+        if (thirdPerson && legacyWingsEquipped) drawWings(lines, entry, player.getX(), player.getY(), player.getZ(),
             player.getYaw(), player.age, Cosmetics.wings, Config.ON[34]);
         if (thirdPerson && !wearableSlotOccupied && Config.ON[75]) drawCape(lines, entry, player.getX(), player.getY(), player.getZ(), player.getYaw(), player.age, Config.color(75));
         if (thirdPerson && !wearableSlotOccupied && Config.ON[58]) drawHeadHalo(lines, entry, player.getX(), player.getY()+player.getHeight()+.28,

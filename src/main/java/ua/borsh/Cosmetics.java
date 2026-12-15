@@ -13,7 +13,7 @@ public final class Cosmetics {
     public static final String[] AURAS = {"Магическая", "Тёмная", "Электрическая", "Космическая"};
     public static final String[] WINGS = {"Энергетические", "Фиолетовые", "Тёмные"};
     public static int aura = 0, wings = 0;
-    public static boolean auraEnabled = true, wingsEnabled = true;
+    public static boolean auraEnabled = true, wingsEnabled = false;
     private static int pulse;
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("borshvisual-cosmetics.properties");
     private Cosmetics() {}
@@ -25,7 +25,7 @@ public final class Cosmetics {
             aura = Math.floorMod(Integer.parseInt(p.getProperty("aura", "0")), AURAS.length);
             wings = Math.floorMod(Integer.parseInt(p.getProperty("wings", "0")), WINGS.length);
             auraEnabled = Boolean.parseBoolean(p.getProperty("auraEnabled", "true"));
-            wingsEnabled = Boolean.parseBoolean(p.getProperty("wingsEnabled", "true"));
+            wingsEnabled = Boolean.parseBoolean(p.getProperty("wingsEnabled", "false"));
         } catch (Exception ignored) {}
     }
     public static void save() {
@@ -34,6 +34,12 @@ public final class Cosmetics {
             p.setProperty("auraEnabled", ""+auraEnabled); p.setProperty("wingsEnabled", ""+wingsEnabled);
             try (var out = Files.newOutputStream(FILE)) { p.store(out, "BorshVisual v23 cosmetics"); }
         } catch (Exception ignored) {}
+    }
+    /** Imported models and legacy pets/effects own the one wearable slot. */
+    public static void disableLegacyWings() {
+        if (!wingsEnabled) return;
+        wingsEnabled = false;
+        save();
     }
     public static void tick(MinecraftClient mc) {
         if (mc.player == null || mc.world == null || mc.player.age % (Config.ON[34] ? 4 : 2) != 0) return;

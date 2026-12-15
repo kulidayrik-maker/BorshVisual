@@ -19,29 +19,40 @@ public class Borsh implements ClientModInitializer {
     private int killConfigPoll;
     private int footstepClock;
     private boolean wasAirborne;
+    private int wearableConfigPoll;
 
     public static int pet;   // питомец из лаунчера (config/borshpet.txt)
     public static int cosmetic; // косметический эффект из лаунчера (config/borshcosmetic.txt)
 
-    public void onInitializeClient() {
+    /** Reload the one wearable slot from the active gameDirectory config. */
+    private static void reloadWearableState() {
+        if (ModelCosmetics.isEquipped()) {
+            pet = 0;
+            cosmetic = 0;
+            Cosmetics.disableLegacyWings();
+            return;
+        }
+        var cfg = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();
         try {
-            pet = Integer.parseInt(java.nio.file.Files.readString(net.fabricmc.loader.api.FabricLoader.getInstance()
-                .getConfigDir().resolve("borshpet.txt")).trim());
+            pet = Math.max(0, Math.min(7, Integer.parseInt(java.nio.file.Files.readString(cfg.resolve("borshpet.txt")).trim())));
         } catch (java.io.IOException | NumberFormatException e) { pet = 0; }
         try {
-            cosmetic = Integer.parseInt(java.nio.file.Files.readString(net.fabricmc.loader.api.FabricLoader.getInstance()
-                .getConfigDir().resolve("borshcosmetic.txt")).trim());
-            cosmetic = Math.max(0, Math.min(5, cosmetic));
+            cosmetic = Math.max(0, Math.min(5, Integer.parseInt(java.nio.file.Files.readString(cfg.resolve("borshcosmetic.txt")).trim())));
         } catch (java.io.IOException | NumberFormatException e) { cosmetic = 0; }
+        if (pet > 0 || cosmetic > 0) Cosmetics.disableLegacyWings();
+    }
+
+    public void onInitializeClient() {
         try {
             String selected = java.nio.file.Files.readString(net.fabricmc.loader.api.FabricLoader.getInstance()
                 .getConfigDir().resolve("borshkillfx.txt")).trim();
             KillEffects.setSelected(killIndex(selected));
         } catch (java.io.IOException e) { KillEffects.setEnabled(false); }
         Config.load();
+        Cosmetics.load();
+        reloadWearableState();
         DiscordPresence.start();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> DiscordPresence.stop());
-        Cosmetics.load();
         Friends.load();
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Emotes.leave());
         menu = KeyBindingHelper.registerKeyBinding(new KeyBinding("Открыть меню",
@@ -83,6 +94,10 @@ public class Borsh implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             DiscordPresence.tick(mc);
             ModelCosmetics.tick(mc);
+            if (++wearableConfigPoll >= 10) {
+                wearableConfigPoll = 0;
+                reloadWearableState();
+            }
             // Right Shift is handled by KeyboardMenuMixin for every screen, including focused text inputs.
             while (menu.wasPressed()) { }
             while (partyMarker.wasPressed()) {

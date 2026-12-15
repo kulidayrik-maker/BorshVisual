@@ -38,8 +38,9 @@ public final class ModelCosmetics {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("borshvisual-model-cosmetic.json");
     private static final Identifier TEXTURE_ID = Identifier.of("borshvisual", "cosmetics/selected");
     private static final String[] FACES = {"west", "east", "north", "south", "up", "down"};
-    private static long lastModified = Long.MIN_VALUE;
-    private static long lastSize = -1;
+    // Compare the actual payload, not only mtime/size: two rapid selections can
+    // produce same-size files inside one filesystem timestamp tick.
+    private static String lastContent;
     private static long lastPoll;
     private static JsonObject selected;
     private static NativeImageBackedTexture texture;
@@ -66,31 +67,32 @@ public final class ModelCosmetics {
 
     public static void tick(MinecraftClient mc) {
         if (mc == null) return;
-        if (++lastPoll % 20 != 0) return;
+        // 5 ticks = 4 checks per second. Selection changes become visible quickly
+        // without polling the JSON file on every render frame.
+        if (++lastPoll % 5 != 0) return;
         reloadIfChanged(mc);
     }
 
     private static void reloadIfChanged(MinecraftClient mc) {
+        String raw = null;
         try {
             if (!Files.exists(FILE)) {
-                if (selected != null || texture != null) clear(mc);
-                lastModified = Long.MIN_VALUE;
-                lastSize = -1;
+                if (selected != null || texture != null || lastContent != null) clear(mc);
+                lastContent = null;
                 return;
             }
-            long modified = Files.getLastModifiedTime(FILE).toMillis();
-            long size = Files.size(FILE);
-            if (modified == lastModified && size == lastSize) return;
-            String raw = Files.readString(FILE, StandardCharsets.UTF_8);
+            raw = Files.readString(FILE, StandardCharsets.UTF_8);
+            if (raw.equals(lastContent)) return;
+
             JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
             JsonObject modelJson = root.has("model_json") && root.get("model_json").isJsonObject()
                 ? root.getAsJsonObject("model_json") : null;
             if (modelJson == null || !modelJson.has("model") || !modelJson.has("texture")) {
                 clear(mc);
-                lastModified = modified;
-                lastSize = size;
+                lastContent = raw;
                 return;
             }
+
             byte[] imageBytes = Base64.getDecoder().decode(modelJson.get("texture").getAsString());
             NativeImage image;
             try (ByteArrayInputStream in = new ByteArrayInputStream(imageBytes)) {
@@ -105,10 +107,20 @@ public final class ModelCosmetics {
             texture = next;
             selected = root;
             animations = parseAnimations(modelJson);
-            lastModified = modified;
-            lastSize = size;
+            lastContent = raw;
             lastError = "";
+
+            // The imported 3D model is authoritative. Disable legacy slots in-memory
+            // immediately; the launcher also writes their files as zero.
+            Borsh.pet = 0;
+            Borsh.cosmetic = 0;
+            Cosmetics.disableLegacyWings();
+            System.out.println("[BorshVisual] Equipped 3D cosmetic id=" + getInt(root, "id", -1)
+                + " name=" + getString(root, "name", "unknown"));
         } catch (Exception e) {
+            // Never keep rendering the previous model after a failed replacement.
+            clear(mc);
+            lastContent = raw;
             String message = e.getClass().getSimpleName() + ": " + e.getMessage();
             if (!message.equals(lastError)) {
                 System.err.println("[BorshVisual] Failed to load selected 3D cosmetic: " + message);

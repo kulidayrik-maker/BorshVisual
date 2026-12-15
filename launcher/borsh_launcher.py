@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "3.1.11-v25.4.1"
-MOD_BUILD_VERSION = "1.8.18-v25.4.1"  # Fabric mod build shipped with this launcher
+APP_VERSION = "3.1.12-v25.4.3"
+MOD_BUILD_VERSION = "1.8.19-v25.4.3"  # Fabric mod build shipped with this launcher
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -717,6 +717,27 @@ class Api:
                 "mod_duplicate_files": extra_borsh_jars,
                 "mod_sha256": embedded_hash[:12] if embedded_hash else ""}
 
+    @staticmethod
+    def _disable_procedural_wings(cfg_dir: Path):
+        """Prevent a stale procedural wing toggle from stacking with the active wearable."""
+        path = cfg_dir / "borshvisual-cosmetics.properties"
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+            output, found = [], False
+            for line in lines:
+                if line.strip().startswith("wingsEnabled="):
+                    output.append("wingsEnabled=false")
+                    found = True
+                else:
+                    output.append(line)
+            if not found:
+                output.append("wingsEnabled=false")
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text("\n".join(output).rstrip() + "\n", encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as e:
+            log("procedural wing disable warning", e)
+
     def _sync_wearable_files(self):
         """Normalize the shared wearable slot and mirror it to the active Minecraft instance."""
         try:
@@ -733,6 +754,9 @@ class Api:
             self.cfg["cosmetic"] = cosmetic_id
             cfg_dir = self._inst() / "config"
             cfg_dir.mkdir(parents=True, exist_ok=True)
+            # Old builds defaulted procedural wings to ON, leaving a second wing set
+            # under the new 3D accessory. The catalogue is now the sole source of wearables.
+            self._disable_procedural_wings(cfg_dir)
             if model_id > 0:
                 result = self.set_model_cosmetic(model_id)
                 if not result.get("ok"):
@@ -964,6 +988,7 @@ class Api:
                 cfg_dir = self._inst() / "config"
                 cfg_dir.mkdir(parents=True, exist_ok=True)
                 (cfg_dir / "borshvisual-model-cosmetic.json").unlink(missing_ok=True)
+                self._disable_procedural_wings(cfg_dir)
                 (cfg_dir / "borshcosmetic.txt").write_text("0", encoding="utf-8")
                 (cfg_dir / "borshpet.txt").write_text(str(i), encoding="utf-8")
             except OSError as e:
@@ -986,6 +1011,7 @@ class Api:
                 cfg_dir = self._inst() / "config"
                 cfg_dir.mkdir(parents=True, exist_ok=True)
                 (cfg_dir / "borshvisual-model-cosmetic.json").unlink(missing_ok=True)
+                self._disable_procedural_wings(cfg_dir)
                 (cfg_dir / "borshpet.txt").write_text("0", encoding="utf-8")
                 (cfg_dir / "borshcosmetic.txt").write_text(str(i), encoding="utf-8")
             except OSError as e:
@@ -1011,6 +1037,7 @@ class Api:
                 self.cfg["pet"] = 0
                 self.cfg["cosmetic"] = 0
                 target.unlink(missing_ok=True)
+                self._disable_procedural_wings(cfg_dir)
                 try:
                     (cfg_dir / "borshpet.txt").write_text("0", encoding="utf-8")
                     (cfg_dir / "borshcosmetic.txt").write_text("0", encoding="utf-8")
@@ -1026,13 +1053,15 @@ class Api:
             item = next((x for x in catalog.get("items", []) if int(x.get("id", -1)) == cosmetic_id), None)
             if not item or not isinstance(item.get("model_json"), dict):
                 return {"ok": False, "error": "3D-модель не найдена в каталоге лаунчера."}
-            payload = {"id": cosmetic_id, "type": item.get("type", ""), "name": item.get("name", ""), "model_json": item["model_json"]}
+            payload = {"id": cosmetic_id, "selection_nonce": uuid.uuid4().hex,
+                       "type": item.get("type", ""), "name": item.get("name", ""), "model_json": item["model_json"]}
             tmp = target.with_suffix(target.suffix + ".tmp")
             tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             os.replace(tmp, target)
 
             # The imported 3D item is the only equipped cosmetic. Clear legacy pet/effect
             # selections so they cannot stack into extra antlers, wings or floating pets.
+            self._disable_procedural_wings(cfg_dir)
             self.cfg["model_cosmetic"] = cosmetic_id
             self.cfg["pet"] = 0
             self.cfg["cosmetic"] = 0
