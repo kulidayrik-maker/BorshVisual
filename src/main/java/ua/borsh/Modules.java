@@ -13,6 +13,7 @@ public final class Modules {
     private static long espAt;
     private static boolean eating;
     private static int prevSlot = -1, eatTicks;
+    private static int lastSelectedSlot = -1, previousSelectedSlot = -1, lockedSlot = -1;
 
     private Modules() {}
 
@@ -22,6 +23,49 @@ public final class Modules {
         }
         autoEat(mc);
     }
+
+    /** J swaps the current hotbar slot with the previously selected one; K locks/unlocks a slot. */
+    public static void handleSlotKeys(MinecraftClient mc, net.minecraft.client.option.KeyBinding fastSwap,
+                                       net.minecraft.client.option.KeyBinding lockSlot) {
+        if (mc.player == null) return;
+        var inventory = mc.player.getInventory();
+        int selected = inventory.selectedSlot;
+        if (lastSelectedSlot < 0) lastSelectedSlot = selected;
+        if (!Config.ON[101]) {
+            lockedSlot = -1;
+            while (lockSlot.wasPressed()) { }
+        } else if (lockSlot.wasPressed()) {
+            if (lockedSlot == selected) {
+                lockedSlot = -1;
+                Hud.notify("Lock Slot", "Слот разблокирован");
+            } else {
+                lockedSlot = selected;
+                Hud.notify("Lock Slot", "Слот " + (lockedSlot + 1) + " заблокирован");
+            }
+        }
+        if (lockedSlot >= 0) {
+            if (selected != lockedSlot) inventory.selectedSlot = lockedSlot;
+            lastSelectedSlot = lockedSlot;
+            while (fastSwap.wasPressed()) { }
+            return;
+        }
+        selected = inventory.selectedSlot;
+        if (selected != lastSelectedSlot) {
+            previousSelectedSlot = lastSelectedSlot;
+            lastSelectedSlot = selected;
+        }
+        boolean swapPressed = false;
+        if (Config.ON[100]) swapPressed = fastSwap.wasPressed();
+        else while (fastSwap.wasPressed()) { }
+        if (swapPressed && previousSelectedSlot >= 0 && previousSelectedSlot < 9) {
+            int current = inventory.selectedSlot;
+            inventory.selectedSlot = previousSelectedSlot;
+            previousSelectedSlot = current;
+            lastSelectedSlot = inventory.selectedSlot;
+        }
+    }
+
+    public static int lockedSlot() { return lockedSlot; }
 
     /** Last aimed living entity, kept for 3 seconds after you look away. */
     public static LivingEntity espTarget() {

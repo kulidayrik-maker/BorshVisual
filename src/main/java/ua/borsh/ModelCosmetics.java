@@ -176,6 +176,26 @@ public final class ModelCosmetics {
         selectionRequested = false;
     }
 
+    /** Per-model vertical mount correction in blocks; never changes the model scale or slot. */
+    private static float wingMountYOffset(int cosmeticId) {
+        return switch (cosmeticId) {
+            case 136 -> -0.19f; // Jaguar: root pivot sits slightly above the shoulder line.
+            case 123 -> -0.34f; // Pulse.
+            case 124 -> -0.68f; // Ghoul: unusually high root pivot.
+            case 94 -> -0.52f;  // Guard.
+            case 99 -> -0.53f;  // Dark.
+            case 82 ->  0.22f;  // Fluger: remove the old preview-only downward displacement.
+            case 86 -> -0.07f;  // Broya trident.
+            case 91, 65 -> -0.03f; // Aquich and Easter.
+            case 61 -> -0.24f;  // Angel.
+            case 62 -> -0.36f;  // Dragon (includes the previous 0.12 correction).
+            case 63 -> -0.34f;  // Diamond (includes the previous 0.12 correction).
+            case 64 -> -0.33f;  // Spider.
+            case 25 -> -0.22f;  // Aurum.
+            default -> 0.0f;
+        };
+    }
+
     public static void render(MinecraftClient mc, MatrixStack matrices, VertexConsumerProvider consumers,
                               net.minecraft.client.network.ClientPlayerEntity player, boolean thirdPerson) {
         if (!thirdPerson || selected == null || texture == null || player == null || !player.isAlive()) return;
@@ -209,20 +229,39 @@ public final class ModelCosmetics {
             float x = getFloat(modelJson, "x", 0);
             float y = getFloat(modelJson, "y", 0);
             float z = getFloat(modelJson, "z", 0);
-            boolean wingMounted = "wings".equalsIgnoreCase(getString(selected, "type", ""));
-            // Catalogue Y values were authored for the launcher stage, not the
-            // player's body pivot. Several wings carry -0.65..-1.30 offsets; using
-            // those values in world space drops the wearable to the legs. Wings
-            // share the upper-back anchor and retain only their authored X/Z offsets.
-            if (wingMounted) y = 0.0f;
+            int cosmeticId = getInt(selected, "id", -1);
+            String cosmeticType = getString(selected, "type", "");
+            boolean wingMounted = "wings".equalsIgnoreCase(cosmeticType);
+            boolean petMounted = "pet".equalsIgnoreCase(cosmeticType);
+            // IMPORTANT: model_json x/y/z are Pulse's authored body-mount offsets,
+            // not launcher-stage coordinates. In particular, most wing rigs use
+            // a negative Y offset to move their geometry from the head pivot down
+            // onto the shoulder blades. Zeroing Y made Jaguar/Pulse/Fluger/etc.
+            // float above the player's head. Keep the per-model offsets intact.
+            if (wingMounted) {
+                // Normalize only the mount point of the reported misaligned rigs.
+                // Values were derived from each model's root-bone pivot so the roots
+                // sit around the shoulder-blade line (~1.40 blocks above the feet).
+                // The authored scale is deliberately untouched for every wing.
+                y += wingMountYOffset(cosmeticId);
+                // Spider is intentionally slightly off-centre, but remains a full-size
+                // wing attached to the back rather than the companion/pet position.
+                if (cosmeticId == 64) x += 0.08f;
+            }
             float scale = clamp(getFloat(modelJson, "scale", 1), 0.1f, 3.0f);
             float yaw = getFloat(modelJson, "yaw", 0);
+            // Raven's source yaw=90 turned it sideways in the player-mounted
+            // renderer. Normalize it to the same forward-facing convention.
+            if (petMounted && cosmeticId == 186) yaw = 0.0f;
+            // The imported companion models (except Death, whose orientation was
+            // already verified in-game) face the opposite local direction from
+            // the player-mounted renderer. Correct the whole pet category instead
+            // of patching only the handful of names reported by the user.
+            if (petMounted && cosmeticId != 192) yaw += 180.0f;
             float pitch = getFloat(modelJson, "pitch", 0);
             float roll = getFloat(modelJson, "roll", 0);
             float age = player.age + mc.getRenderTickCounter().getTickDelta(true);
-            int cosmeticId = getInt(selected, "id", -1);
-            boolean flugerWings = cosmeticId == 82 && "wings".equals(getString(selected, "type", ""));
-            boolean deathPet = cosmeticId == 192 && "pet".equals(getString(selected, "type", ""));
+            boolean deathPet = cosmeticId == 192 && petMounted;
 
             matrices.push();
             matricesPushed = true;
@@ -239,11 +278,10 @@ public final class ModelCosmetics {
             // vanilla player renderer the model/body pivot is at entityY + 1.5 blocks.
             // This is a world-space renderer, so reproduce that pivot explicitly; the
             // former 0.75-block fallback placed wings, backpacks and pets near the legs.
-            // Head-mounted items use the same model root, but also follow head yaw/pitch.
-            // Fluger wings have geometry authored high above their own root pivot.
-            // Keep this one back-mounted model lower on the spine instead of using
-            // the generic body pivot that made the whole wing rig float over the head.
-            float mountY = headMounted ? 1.5f : (wingMounted ? 1.48f : (flugerWings ? 0.85f : (position == 1 ? 1.5f : 0.75f)));
+            // Head-mounted items share the player head pivot. All 20 wing models
+            // use one upper-back anchor; model-specific Pulse Y offsets above place
+            // their geometry correctly on the shoulder blades.
+            float mountY = headMounted ? 1.5f : (wingMounted ? 1.48f : (position == 1 ? 1.5f : 0.75f));
             matrices.translate(0, mountY, 0);
             // Positive local Z becomes the back side after the entity-facing
             // rotation above. A small common offset seats wing roots against the

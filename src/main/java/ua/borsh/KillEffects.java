@@ -32,16 +32,16 @@ public final class KillEffects {
     private KillEffects() {}
 
     public static void setEnabled(boolean value) { enabled = value; }
-    public static boolean isEnabled() { return enabled; }
+    public static boolean isEnabled() { return enabled && Config.ON[33]; }
     public static void trigger(Vec3d target) {
-        if (enabled && target != null) ACTIVE.add(new Flight(target));
+        if (enabled && Config.ON[33] && target != null) ACTIVE.add(new Flight(target));
     }
     public static void preview(MinecraftClient mc) {
         if (mc.player != null) ACTIVE.add(new Flight(mc.player.getPos().add(0, 0.1, 0)));
     }
 
     public static void tick(MinecraftClient mc) {
-        if (mc.world == null || mc.player == null) { ACTIVE.clear(); return; }
+        if (mc.world == null || mc.player == null || !Config.ON[33] || !enabled) { ACTIVE.clear(); return; }
         Iterator<Flight> it = ACTIVE.iterator();
         while (it.hasNext()) {
             Flight f = it.next();

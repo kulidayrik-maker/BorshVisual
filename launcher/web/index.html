@@ -40,6 +40,7 @@
     <button class="nav" data-view="accounts" title="Аккаунты"><i data-i="user"></i></button>
     <button class="nav" data-view="friends" title="Друзья"><i data-i="users"></i></button>
     <button class="nav" data-view="mods" title="Моды"><i data-i="cube"></i></button>
+    <button class="nav" data-view="music" title="Музыка и медиа"><i data-i="music"></i></button>
     <button class="nav" data-view="assistant" title="ИИ-помощник"><i data-i="spark"></i></button>
     <button class="nav" data-view="killfx" title="Kill Effects"><i data-i="paw"></i></button>
     <div class="grow"></div>
@@ -261,6 +262,28 @@
           <div class="assistant-messages" id="assistantMessages"><div class="assistant-message bot"><b>Привет! Я помогу разобраться с вылетами Minecraft.</b><p>Вставь сюда crash-report или latest.log. Я проверю ошибки модов, шейдеров, Java и нехватку памяти и предложу конкретные шаги.</p><div class="assistant-checks"><span>✓ Поиск ошибок Java</span><span>✓ Проверка модов и mixin</span><span>✓ Анализ шейдеров</span></div></div></div>
           <div class="assistant-composer"><textarea id="assistantInput" rows="3" placeholder="Опиши проблему или вставь сюда лог вылета…"></textarea><div class="assistant-composer-foot"><span>Не отправляй пароли, токены и личные данные из логов.</span><div><button class="btn" id="assistantClear">Очистить</button><button class="btn primary" id="assistantSend">⌁ Анализировать</button></div></div></div>
         </div>
+      </div>
+    </section>
+    <section class="music-page" id="musicPage">
+      <div class="music-shell">
+        <header class="music-head">
+          <div><span class="eyebrow">BORSH MEDIA</span><h2>Музыка и медиа</h2><p>Поиск по YouTube, Spotify и SoundCloud. Информация о текущем воспроизведении появится автоматически, когда Windows отдаёт её через Media Session.</p></div>
+          <span class="music-live" id="musicLive"><i></i> ОЖИДАНИЕ МЕДИА</span>
+        </header>
+        <section class="music-now box">
+          <div class="music-cover" id="musicCoverWrap"><img id="musicCover" alt="Обложка трека"></div>
+          <div class="music-now-copy"><small>СЕЙЧАС ВОСПРОИЗВОДИТСЯ</small><b id="musicNowTitle">Нет активного трека</b><span id="musicNowArtist">Открой YouTube, Spotify или SoundCloud и запусти видео/музыку.</span><div class="music-progress"><i id="musicProgress"></i></div></div>
+          <button class="btn" id="musicRefresh">Обновить</button>
+        </section>
+        <section class="music-search box">
+          <div><h3>Найти музыку</h3><p>Введи название композиции или видео и выбери площадку.</p></div>
+          <div class="music-query-row"><input id="musicQuery" type="search" maxlength="180" placeholder="Название песни, видео или исполнитель"><button class="btn primary" id="musicSearchYoutube">YouTube</button><button class="btn" id="musicSearchSpotify">Spotify</button><button class="btn" id="musicSearchSoundcloud">SoundCloud</button></div>
+        </section>
+        <section class="music-lyrics box">
+          <div class="music-lyrics-head"><div><h3>Синхронизированный текст</h3><p>Строки по времени для показа под верхним HUD в Minecraft.</p></div><button class="btn" id="musicFindLyrics">Найти текст</button></div>
+          <div class="music-lyrics-results" id="musicLyricsResults"><div class="music-empty">Сначала запусти трек или найди его по названию.</div></div>
+          <small class="music-disclaimer">Текст доступен не для каждой композиции. Синхронизация берётся из LRCLIB; если совпадения нет, можно импортировать LRC в папку config вручную.</small>
+        </section>
       </div>
     </section>
   </main>

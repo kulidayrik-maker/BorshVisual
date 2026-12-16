@@ -223,13 +223,14 @@ function setModelCosmetic(item){
     // Keep the source x/y/z offsets untouched; every Pulse model was authored for
     // those exact offsets and must not be squeezed toward the player.
     const bodyYOffset=isBodyMount?(-0.3*16+6):0;
-    // Fluger's catalogue mesh has its own high Y pivot; lower only this specific
-    // wing rig so its roots sit on the back instead of above the player's head.
-    const flugerCorrection=Number(item.id)===82&&item.type==="wings"?-0.65*16:0;
+    // Keep the launcher preview aligned with the in-game back mount. These are
+    // position-only corrections: all catalogue scale values remain authoritative.
+    const wingMountY={136:-.19,123:-.34,124:-.68,94:-.52,99:-.53,82:.22,86:-.07,91:-.03,65:-.03,61:-.24,62:-.36,63:-.34,64:-.33,25:-.22};
+    const wingCorrection=item.type==="wings"?(Number(wingMountY[Number(item.id)])||0)*16:0;
     const mountX=Number(mj.x||0);
     root.position.set(
-      mountX*16,
-      Number(mj.y||0)*16+Number(mj.previewY||0)*16+bodyYOffset+flugerCorrection,
+      mountX*16+(item.type==="wings"&&Number(item.id)===64?.08*16:0),
+      Number(mj.y||0)*16+Number(mj.previewY||0)*16+bodyYOffset+wingCorrection,
       Number(mj.z||0)*16*depthSign
     );
     if(generation!==activeModelGeneration||activeModel!==requestedItem){

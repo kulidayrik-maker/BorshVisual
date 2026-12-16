@@ -1,4 +1,10 @@
-# BorshVisual v25.4.4 — GitHub upload package
+# BorshVisual v25.8 — GitHub upload package
+
+## Важно: GitHub публикует только лаунчер
+
+Актуальный workflow `.github/workflows/build.yml` собирает мод как внутренний шаг, встраивает его JAR в ресурсы лаунчера и публикует **ровно один artifact: `BorshLauncher.exe`**. Отдельных скачиваний JAR, Modrinth pack, полного ZIP или Account API artifact больше нет. Сам лаунчер устанавливает Minecraft 1.21.4, Fabric, Fabric API и встроенный BorshVisual.
+
+Для обновления GitHub Desktop используй содержимое этого проекта: замени файлы в своей папке репозитория, проверь изменения, затем commit/push. После успешного Actions workflow скачивай только `BorshLauncher.exe` из artifact `BorshLauncher`.
 
 This folder combines the current project with the site account-download button, the configured public URLs, and the FunPay key generator recovery fixes.
 
@@ -71,3 +77,7 @@ Use this folder as the project contents for your existing local repository. Copy
 - Версии лаунчера и мода синхронизированы: `3.1.12-v25.4.3` и `1.8.19-v25.4.3`.
 
 **Важно после обновления:** пересобери лаунчер и мод в одном GitHub Actions запуске и используй `BorshLauncher.exe` вместе с JAR из того же запуска. Не смешивай EXE и JAR от разных сборок. При запуске лаунчер убирает из `mods` старые/переименованные копии с Fabric mod id `borshvisual`.
+
+## Актуально с v25.8 — один файл для скачивания
+
+Старые инструкции выше, где требовалось скачивать EXE и JAR одной сборки, относятся к прошлым версиям. В v25.8 совпадающий Fabric JAR встраивается в EXE автоматически. GitHub Actions публикует только `BorshLauncher.exe`; JAR, Modrinth pack и служебные файлы отдельно не скачиваются.

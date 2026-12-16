@@ -3943,8 +3943,9 @@ function hModelRender(){
         var depthSign=(requestedItem.type==="wings"||requestedItem.type==="bodywear")?-1:1;
         rig.scale.set(scale,scale,scale*depthSign);
         var pos=Number(mj.pos||1),headMount=requestedItem.type==="hat"||pos===2,bodyOffset=headMount?0:1.2,target=headMount?We.playerObject.skin.head:We.playerObject.skin.body;
-        var flugerCorrection=Number(requestedItem.id)===82&&requestedItem.type==="wings"?-.65*16:0;
-        var mountX=Number(mj.x)||0;hModelBasePosition={x:mountX*16,y:((Number(mj.y)||0)+(Number(mj.previewY)||0))*16+bodyOffset+flugerCorrection,z:(Number(mj.z)||0)*16*depthSign};
+        var wingMountY={136:-.19,123:-.34,124:-.68,94:-.52,99:-.53,82:.22,86:-.07,91:-.03,65:-.03,61:-.24,62:-.36,63:-.34,64:-.33,25:-.22};
+        var wingCorrection=requestedItem.type==="wings"?(Number(wingMountY[Number(requestedItem.id)])||0)*16:0;
+        var mountX=Number(mj.x)||0;hModelBasePosition={x:mountX*16+(requestedItem.type==="wings"&&Number(requestedItem.id)===64?.08*16:0),y:((Number(mj.y)||0)+(Number(mj.previewY)||0))*16+bodyOffset+wingCorrection,z:(Number(mj.z)||0)*16*depthSign};
         hModelAnimations=hParseModelAnimations(mj.animation,requestedItem.id);
         rig.position.set(hModelBasePosition.x,hModelBasePosition.y,hModelBasePosition.z);target.add(rig);
         hModelPet=requestedItem.type==="pet";hModelType=requestedItem.type||"";hModelBaseYaw=rig.rotation.y;hModelRig=rig;hModelTexture=tex;hModelMaterial=material;hModelTextureAnimation=textureAnim;hModelBorn=performance.now();

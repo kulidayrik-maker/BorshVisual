@@ -7,13 +7,15 @@ import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 
 public class MenuScreen extends Screen {
-    private static final String[] TABS = {"Визуал", "Частицы", "HUD", "3D", "Утилиты", "Party", "FPS Boost", "Weather"};
+    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Particles", "3D", "Party", "FPS Boost", "Weather"};
+    // Existing module IDs are retained. The same module may appear in more than one
+    // logical category when it affects both the world and the HUD.
     private static final int[][] GROUPS = {
-        {5,6,9,10,11,13,14,24,27,28,31,32,33,34,35,36,37,38,86},
-        {42,43,44,45,46,47,48,49,50,51,52,53,54,56,57},
-        {0,1,2,3,4,15,18,20,21,22,23,29,59,60,61,62,63,64,65,66,67,68,69,80,87,89,90,91,92},
-        {7,8,39,40,41,55,58,70,71,72,73,74,75,81,82,83,85,88},
-        {12,16,17,19,25,26,30,76,77,78,79,84},
+        {8,9,10,11,16,17,24,28,31,32,33,34,35,36,37,38,64,72,73,75,82,83,85,86,93,94,95,96,104,105,110},
+        {2,3,4,15,18,19,20,21,22,23,29,59,60,61,62,63,64,65,66,67,68,69,80,87,89,90,91,92,94,97,98,99},
+        {12,25,26,30,61,74,76,77,78,79,84,100,101,102,103,106,107,108,109},
+        {5,6,13,14,27,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57},
+        {7,8,39,40,41,58,70,71,72,73,74,75,81,82,83,85,86,88},
         {}
     };
     private static int tab;
@@ -32,7 +34,11 @@ public class MenuScreen extends Screen {
     private void research() {
         String q = query.toLowerCase();
         java.util.List<Integer> ids = new java.util.ArrayList<>();
-        for (int i = 0; i < Config.NAMES.length; i++) if (Config.NAMES[i].toLowerCase().contains(q)) ids.add(i);
+        for (int i = 0; i < Config.NAMES.length; i++) {
+            // Legacy left-corner watermark/status entries are retired; index 80 is their top-center replacement.
+            if (i == 0 || i == 1) continue;
+            if (Config.NAMES[i].toLowerCase().contains(q)) ids.add(i);
+        }
         results = ids.stream().mapToInt(Integer::intValue).toArray();
         scroll = 0;
     }
@@ -105,12 +111,13 @@ public class MenuScreen extends Screen {
             int id = group[n];
             int col = n % 2, row = n / 2 - scroll;
             int rx = x + 12 + col * (colW + 8), ry = contentTop() + row * rowHeight();
-            state[id] += ((Config.ON[id] ? 1f : 0f) - state[id]) * 0.22f;
+            boolean active = Config.ON[id] || id == 108 || id == 109 || id == 110;
+            state[id] += ((active ? 1f : 0f) - state[id]) * 0.22f;
             boolean hover = in(mx, my, rx, ry, colW, 20);
             if (hover) hint = Config.NAMES[id] + " — " + help(id);
-            Draw.round(c, rx, ry, colW, 20, 7, Config.ON[id] ? 0xFF322122 : hover ? 0xFF291E1F : 0xFF211818);
-            if (Config.ON[id]) Draw.round(c, rx, ry + 4, 2, 12, 1, accent);
-            int nameColor = Config.ON[id] ? 0xFFF4F0FF : hover ? 0xFFE0DCEB : 0xFFAAA6B4;
+            Draw.round(c, rx, ry, colW, 20, 7, active ? 0xFF322122 : hover ? 0xFF291E1F : 0xFF211818);
+            if (active) Draw.round(c, rx, ry + 4, 2, 12, 1, accent);
+            int nameColor = active ? 0xFFF4F0FF : hover ? 0xFFE0DCEB : 0xFFAAA6B4;
             c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(Config.NAMES[id], colW - 67), rx + 9, ry + 6, nameColor);
             c.drawTextWithShadow(textRenderer, "•••", rx + colW - 47, ry + 6, 0xFF827273);
             Draw.round(c, rx + colW - 27, ry + 5, 20, 10, 5, Draw.mix(0xFF3F3233, accent, state[id]));
@@ -181,6 +188,10 @@ public class MenuScreen extends Screen {
             case 80 -> "остров сверху: FPS/пинг и уведомления вместо watermark";
             case 85 -> "хитбоксы существ только уголками";
             case 86 -> "анимированная подсветка блока под прицелом";
+            case 105 -> "показывает расстояние до цели и настраиваемую дальность удара";
+            case 106 -> "отправляет команды из config-файла только на совпадающем сервере";
+            case 107 -> "останавливает случайные опасные команды вроде /ban или /stop";
+            case 108 -> "отдельный микшер громкости категорий Minecraft";
             case 87 -> "плавный селектор, скользящий между слотами хотбара";
             case 88 -> "высокий светящийся маяк на метках Party";
             case 89 -> "компактная панель 27 слотов инвентаря в стиле Pulse HUD";
@@ -215,9 +226,13 @@ public class MenuScreen extends Screen {
             int id = group[n], col = n % 2, row = n / 2 - scroll;
             int rx = x + 12 + col * (colW + 8), ry = contentTop() + row * rowHeight();
             if (!in(mx, my, rx, ry, colW, 20)) continue;
+            if (id == 108) { client.setScreen(new SoundControllerScreen()); return true; }
+            if (id == 109) { client.setScreen(new OptimizationScreen()); return true; }
+            if (id == 110) { client.setScreen(new WeatherScreen()); return true; }
             if (button == 1 || in(mx, my, rx + colW - 51, ry, 51, 20)) client.setScreen(new SettingsScreen(id));
             else {
                 Config.ON[id] = !Config.ON[id];
+                if (id == 33) KillEffects.setEnabled(Config.ON[id]);
                 Hud.notify(Config.NAMES[id] + (Config.ON[id] ? " включено" : " выключено"));
             }
             return true;

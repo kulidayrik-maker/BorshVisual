@@ -15,12 +15,20 @@ import java.util.List;
 /** Camera-relative 3D line geometry for cosmetic shapes; deliberately contains no particle spawners. */
 public final class WorldVisuals {
     private static final List<Wave> WAVES = new ArrayList<>();
+    private static final List<HitBubble> HIT_BUBBLES = new ArrayList<>();
     private static final long WAVE_LIFE_MS = 620L;
+    private static final long HIT_BUBBLE_LIFE_MS = 520L;
     // Avoid a second invocation of the same world pass drawing the wearable twice.
     private static long lastRenderNanos;
     private static int lastRenderTick = Integer.MIN_VALUE;
     private static int lastRenderDeltaBits = Integer.MIN_VALUE;
     private WorldVisuals() {}
+
+    private static final class HitBubble {
+        final double x, y, z;
+        final long created;
+        HitBubble(double x, double y, double z) { this.x=x; this.y=y; this.z=z; this.created=System.currentTimeMillis(); }
+    }
 
     private static final class Wave {
         final double x, y, z;
@@ -32,6 +40,12 @@ public final class WorldVisuals {
             this.x=x; this.y=y; this.z=z; this.color=color; this.rings=rings;
             this.delay=delay; this.created=System.currentTimeMillis();
         }
+    }
+
+    public static synchronized void spawnHitBubble(net.minecraft.entity.Entity target) {
+        if (target == null) return;
+        HIT_BUBBLES.add(new HitBubble(target.getX(), target.getY() + target.getHeight() * .52, target.getZ()));
+        while (HIT_BUBBLES.size() > 10) HIT_BUBBLES.remove(0);
     }
 
     public static synchronized void spawnWave(double x, double y, double z, int color, int rings, int delay) {
@@ -76,7 +90,11 @@ public final class WorldVisuals {
             || legacyEffectEquipped || legacyWingsEquipped;
         MatrixStack.Entry entry = matrices.peek();
         VertexConsumer lines = provider.getBuffer(RenderLayer.getLines());
-        WeatherSystem.render(mc, matrices, lines);
+        VertexConsumer puddleSurface = provider.getBuffer(RenderLayer.getDebugTriangleFan());
+        WeatherSystem.render(mc, matrices, lines, puddleSurface);
+        if (thirdPerson && Config.ON[95]) drawWireBox(lines, entry,
+            player.getBoundingBox().expand(.055, .025, .055), Config.color(95), 185);
+        drawHitBubbles(lines, entry, segments);
 
         double cosmeticRangeSq = PerformanceOptimizer.cosmeticRenderDistance() * PerformanceOptimizer.cosmeticRenderDistance();
         for (var pl : mc.world.getPlayers()) {
@@ -519,6 +537,38 @@ public final class WorldVisuals {
             }
             pos = next; v = v.multiply(.99).add(0, -.03, 0);
             if (pos.y < mc.world.getBottomY() - 10) break;
+        }
+    }
+
+    private static void drawHitBubbles(VertexConsumer out, MatrixStack.Entry e, int segments) {
+        long now = System.currentTimeMillis();
+        synchronized (WorldVisuals.class) {
+            Iterator<HitBubble> it = HIT_BUBBLES.iterator();
+            while (it.hasNext()) {
+                HitBubble hit = it.next();
+                long age = now - hit.created;
+                if (age >= HIT_BUBBLE_LIFE_MS) { it.remove(); continue; }
+                double t = age / (double) HIT_BUBBLE_LIFE_MS;
+                double radius = .16 + t * .62;
+                int alpha = (int)(210 * (1.0 - t));
+                int color = withAlpha(Config.color(96), alpha);
+                circle(out, e, hit.x, hit.y, hit.z, radius, Math.max(12, segments / 2), color, alpha, age * .002);
+                // Two meridians turn the ring into a spherical impact bubble.
+                for (int plane = 0; plane < 2; plane++) {
+                    double lastA = 0;
+                    double lx = hit.x + (plane == 0 ? Math.cos(lastA) * radius : 0);
+                    double ly = hit.y + (plane == 0 ? 0 : Math.cos(lastA) * radius);
+                    double lz = hit.z + Math.sin(lastA) * radius;
+                    for (int k = 1; k <= 18; k++) {
+                        double a = Math.PI * 2 * k / 18 + age * .0015;
+                        double nx = hit.x + (plane == 0 ? Math.cos(a) * radius : 0);
+                        double ny = hit.y + (plane == 0 ? 0 : Math.cos(a) * radius);
+                        double nz = hit.z + Math.sin(a) * radius;
+                        line(out, e, lx, ly, lz, nx, ny, nz, color);
+                        lx = nx; ly = ny; lz = nz;
+                    }
+                }
+            }
         }
     }
 

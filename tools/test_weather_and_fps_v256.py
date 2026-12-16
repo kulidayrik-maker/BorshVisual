@@ -11,7 +11,7 @@ checks = {
     'weather has persistent settings': 'borshvisual-weather.properties' in weather and 'puddles' in weather,
     'blue rain uses bounded geometry': 'particleBudget(level * 34)' in weather and '0x9953A9FF' in weather,
     'puddles use real loaded block surface height': 'Heightmap.Type.MOTION_BLOCKING' in weather and 'isSolidBlock(mc.world, pos)' in weather,
-    'puddles use translucent fill and shimmer': '0x3D559EFF' in weather and 'shimmer' in weather,
+    'puddles use translucent fill and shimmer': '0x4C253443' in weather and '0x3B101B27' in weather and 'shimmer' in weather,
     'weather is integrated into world render': 'WeatherSystem.render(mc, matrices, lines' in world,
     'weather settings load on client startup': 'WeatherSystem.load();' in init,
     'weather screen is reachable from menu': 'new WeatherScreen()' in menu,

@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "3.1.19-v25.6"
-MOD_BUILD_VERSION = "1.8.26-v25.6"  # Fabric mod build shipped with this launcher
+APP_VERSION = "3.1.21-v25.9"
+MOD_BUILD_VERSION = "1.8.29-v25.9"  # Fabric mod build shipped with this launcher
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -123,7 +123,7 @@ def jar_has_conflicting_wearable_renderer(path: Path) -> bool:
         return False
 
 def quarantine_conflicting_wearable_renderers(mods_dir: Path, backup_dir: Path, keep: Path | None = None,
-                                                release_tag: str = "v25.6") -> list[str]:
+                                                release_tag: str = "v25.9") -> list[str]:
     """Move competing cosmetic renderers out of the active game mods directory.
 
     This is also called when the user changes a wearable while Minecraft is open.
@@ -269,6 +269,7 @@ class Api:
         self.cfg = Config()
         self._busy = False
         self._lock = threading.Lock()
+        self._media_monitor = None
         self._account = str(self.cfg.get("last_borsh_account", "") or "") if self.cfg.get("borsh_access_token_enc") else None
         try:
             from discord_presence import LauncherPresence
@@ -480,6 +481,97 @@ class Api:
         if not result.get("ok"): return result
         user=result.get("user",{})
         return {"ok":True,"code":user.get("friend_code",""),"username":user.get("username",self._account),"nick":user.get("game_nick",self._current_name())}
+
+    # ── music / synced lyrics ──
+    def search_music(self, provider, query):
+        """Open an official provider search page; the launcher never scrapes protected pages."""
+        providers = {
+            "youtube": "https://www.youtube.com/results?search_query=",
+            "spotify": "https://open.spotify.com/search/",
+            "soundcloud": "https://soundcloud.com/search?q=",
+        }
+        provider = str(provider or "").lower().strip()
+        query = str(query or "").strip()[:180]
+        if provider not in providers:
+            return {"ok": False, "error": "Неизвестный музыкальный сервис."}
+        if not query:
+            return {"ok": False, "error": "Введи название песни или видео."}
+        try:
+            webbrowser.open(providers[provider] + urllib.parse.quote(query, safe=""))
+            return {"ok": True, "provider": provider}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:180]}
+
+    def get_media_status(self):
+        path = self._inst() / "config" / "borshvisual-media.json"
+        result = {"title": "", "artist": "", "album": "", "source": "", "playing": False,
+                  "position_seconds": 0, "duration_seconds": 0, "cover_data": ""}
+        try:
+            if path.exists():
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for key in ("title", "artist", "album", "source", "playing", "position_seconds", "duration_seconds"):
+                        if key in raw:
+                            result[key] = raw[key]
+            cover = path.with_name("borshvisual-media-cover.png")
+            if cover.exists() and cover.stat().st_size <= 5 * 1024 * 1024:
+                result["cover_data"] = base64.b64encode(cover.read_bytes()).decode("ascii")
+        except (OSError, ValueError, TypeError) as exc:
+            result["error"] = str(exc)[:160]
+        return result
+
+    def search_synced_lyrics(self, query):
+        query = str(query or "").strip()[:180]
+        if not query:
+            return {"ok": False, "error": "Нет названия трека."}
+        url = "https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": query})
+        req = urllib.request.Request(url, headers={"User-Agent": f"{UA} (BorshVisual synced lyrics)"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as response:
+                data = json.loads(response.read(1_500_000).decode("utf-8"))
+            if not isinstance(data, list):
+                return {"ok": False, "error": "Сервис текстов вернул неожиданный ответ."}
+            results = []
+            for row in data[:12]:
+                if not isinstance(row, dict):
+                    continue
+                synced = row.get("syncedLyrics")
+                results.append({"id": row.get("id"), "track": str(row.get("trackName") or "")[:160],
+                                "artist": str(row.get("artistName") or "")[:120],
+                                "album": str(row.get("albumName") or "")[:120],
+                                "duration": row.get("duration", 0), "has_synced": bool(synced),
+                                "synced_lyrics": str(synced or "")[:100000]})
+            return {"ok": True, "results": results}
+        except urllib.error.HTTPError as exc:
+            return {"ok": False, "error": f"LRCLIB HTTP {exc.code}"}
+        except Exception as exc:
+            return {"ok": False, "error": "Не удалось найти синхронный текст: " + str(exc)[:140]}
+
+    def save_synced_lyrics(self, track, artist, lyrics):
+        track, artist, lyrics = str(track or "")[:160], str(artist or "")[:120], str(lyrics or "")
+        if not track or not lyrics or len(lyrics) > 100000:
+            return {"ok": False, "error": "Пустой или слишком большой LRC-файл."}
+        valid = []
+        for line in lyrics.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            if re.match(r"^\[(?:\d{1,2}:\d{2})(?:[.]\d{1,3})?]", line):
+                valid.append(line)
+        if not valid:
+            return {"ok": False, "error": "У этой записи нет синхронизированных временных меток."}
+        cfg = self._inst() / "config"
+        cfg.mkdir(parents=True, exist_ok=True)
+        try:
+            target = cfg / "borshvisual-lyrics.lrc"
+            tmp = target.with_suffix(".lrc.tmp")
+            tmp.write_text("\n".join(valid) + "\n", encoding="utf-8")
+            tmp.replace(target)
+            meta = cfg / "borshvisual-lyrics.json"
+            meta.write_text(json.dumps({"track": track, "artist": artist}, ensure_ascii=False), encoding="utf-8")
+            return {"ok": True, "track": track, "artist": artist, "lines": len(valid)}
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)[:160]}
 
     # ── пути ──
     def _mc(self) -> Path:
@@ -1117,7 +1209,7 @@ class Api:
             mods_dir = self._inst() / "mods"
             quarantined = quarantine_conflicting_wearable_renderers(
                 mods_dir, self._inst() / ".borsh-backups" / "old-mods",
-                keep=mods_dir / "borshvisual.jar", release_tag="v25.6")
+                keep=mods_dir / "borshvisual.jar", release_tag="v25.9")
             if cosmetic_id == 0:
                 self.cfg["model_cosmetic"] = 0
                 self.cfg["pet"] = 0
@@ -1418,7 +1510,7 @@ class Api:
             # but a running JVM needs a restart to unload already-defined renderer classes.
             quarantine_conflicting_wearable_renderers(
                 inst / "mods", inst / ".borsh-backups" / "old-mods",
-                keep=dst, release_tag="pre-v25.6")
+                keep=dst, release_tag="pre-v25.8")
             if not dst.exists() or mod_file_hash(dst) != mod_file_hash(jar):
                 tmp = dst.with_name(dst.name + ".part")
                 shutil.copyfile(jar, tmp)
@@ -1488,6 +1580,13 @@ class Api:
                 self._discord_presence.set_mode("game")
             proc = subprocess.Popen(cmd, cwd=str(inst), stdout=logf, stderr=subprocess.STDOUT,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            try:
+                from media_session import MediaSessionMonitor
+                self._media_monitor = MediaSessionMonitor(inst / "config")
+                self._media_monitor.start()
+            except Exception as media_exc:
+                log("Windows media-session integration unavailable", type(media_exc).__name__, str(media_exc)[:160])
+                self._media_monitor = None
             self._emit(state="running")
             threading.Thread(target=self._watch, args=(proc, t0, logf, inst), daemon=True).start()
         except Exception as e:
@@ -1499,6 +1598,10 @@ class Api:
     def _watch(self, proc, t0, logf, inst):
         code = proc.wait()
         logf.close()
+        if getattr(self, "_media_monitor", None):
+            try: self._media_monitor.stop()
+            except Exception: pass
+            self._media_monitor = None
         if getattr(self, "_discord_presence", None): self._discord_presence.set_mode("launcher")
         dur = int(time.time() - t0)
         try:

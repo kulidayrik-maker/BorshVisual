@@ -48,13 +48,22 @@ public class Hud {
         if (mc.player == null || mc.options.hudHidden) return;
         int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight(), y = 6;
         if (!Config.ON[80]) toasts(c, w, h);
-        if (Config.ON[80]) drawIsland(c, mc, w);
+        if (Config.ON[80]) {
+            drawIsland(c, mc, w);
+            MediaHud.render(c, mc, w);
+        }
         sampleGraphs(mc);
         if (Config.ON[59]) drawCompass(c, mc, w);
-        int graphTop = Config.ON[59] ? 42 : 8;
+        int graphTop = Config.ON[80] ? 74 : (Config.ON[59] ? 42 : 8);
         if (Config.ON[62]) drawGraph(c, w - 112, graphTop, 104, 27, fpsSamples, 240f, "FPS " + mc.getCurrentFps(), Config.color(62));
         if (Config.ON[63]) drawGraph(c, w - 112, graphTop + 31, 104, 27, pingSamples, 180f, "PING " + currentPing(mc) + " ms", Config.color(63));
         if (Config.ON[60]) drawArmorDurability(c, mc, w, h);
+        if (Config.ON[94]) drawArrowNametags(c, mc, w);
+        if (Config.ON[97]) drawFallDamage(c, mc, w, h);
+        if (Config.ON[98]) drawSaturation(c, mc, w, h);
+        if (Config.ON[99]) drawUseProgress(c, mc, w, h);
+        if (Config.ON[102]) drawMaceHelper(c, mc, w, h);
+        if (Config.ON[105]) drawHitRange(c, mc, w, h);
         if (Config.ON[61]) drawCooldown(c, mc, w, h);
         if (Config.ON[65]) drawBlockInfo(c, mc, w, h);
         if (Config.ON[66]) drawHeldItem(c, mc, w, h);
@@ -69,13 +78,10 @@ public class Hud {
         drawHitMarker(c, w, h, now());
         drawDamageFlash(c, w, h, now());
         if (Config.ON[15]) target(c, mc, w / 2 + 20 + Config.POS[2][0], h / 2 + 12 + Config.POS[2][1]);
+        // The former top-left watermark/status text is intentionally retired.
+        // The centered top island replaces both so the HUD matches the new layout.
         c.getMatrices().push();
         c.getMatrices().translate(Config.POS[0][0], Config.POS[0][1], 0);
-        if (Config.ON[0] && !Config.ON[80]) y = label(c, "BORSH VISUAL  ✦  1.21.4", y);
-        if (Config.ON[1]) {
-            var entry = mc.getNetworkHandler() == null ? null : mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
-            y = label(c, mc.getCurrentFps() + " FPS | " + (entry == null ? 0 : entry.getLatency()) + " ms", y);
-        }
         if (Config.ON[3]) for (var e : mc.player.getStatusEffects()) {
             if (!e.shouldShowIcon()) continue;
             String time = e.isInfinite() ? "∞" : e.getDuration() / 1200 + ":" + String.format("%02d", e.getDuration() / 20 % 60);
@@ -179,23 +185,35 @@ public class Hud {
     private static float islandW = 120f;
     public static final int[] ISLAND = new int[4];
 
-    /** Dynamic Island: compact pill with FPS/ping that expands to show the latest notification. */
+    /** Top-center status capsule matching the compact reference layout. */
     private static void drawIsland(DrawContext c, MinecraftClient mc, int w) {
         var tr = mc.textRenderer;
-        var list = notifications();
-        Notification n = list.isEmpty() ? null : list.get(0);
-        boolean show = n != null && now() - n.createdAt < 3500;
-        String info = mc.getCurrentFps() + " FPS  |  " + currentPing(mc) + " ms";
-        String msg = show ? n.message : info;
-        int target = Math.min(w - 20, Math.max(show ? 150 : 120, tr.getWidth(msg) + 52));
-        islandW += (target - islandW) * 0.2f;
-        int iw = (int) islandW, ih = show ? 22 : 18, ix = (w - iw) / 2, iy = 5;
+        int iw = Math.min(330, Math.max(244, w - 24));
+        int ih = 24, ix = (w - iw) / 2, iy = 5;
         ISLAND[0] = ix; ISLAND[1] = iy; ISLAND[2] = iw; ISLAND[3] = ih;
         int accent = 0xFF000000 | Config.color(80);
-        Draw.round(c, ix, iy, iw, ih, ih / 2, 0xE6080405);
-        Draw.round(c, ix + 8, iy + ih / 2 - 3, 6, 6, 3, accent);
-        c.drawTextWithShadow(tr, "BV", ix + 19, iy + (ih - 8) / 2, 0xFFFFFFFF);
-        c.drawTextWithShadow(tr, tr.trimToWidth(msg, iw - 48), ix + 36, iy + (ih - 8) / 2, show ? 0xFFFFFFFF : 0xFFC9BDBE);
+        Draw.round(c, ix, iy, iw, ih, 12, 0xE90A080B);
+        Draw.round(c, ix + 1, iy + 1, iw - 2, ih - 2, 11, 0xB719151B);
+        // Small animated pulse mark at the left, deliberately low contrast.
+        int mid = iy + 12;
+        int wave = (int)(Math.sin(now() * .012) * 2.0);
+        c.fill(ix + 11, mid - 1 - wave, ix + 13, mid + 2 + wave, accent);
+        c.fill(ix + 15, mid - 4, ix + 17, mid + 5, 0xFF9D8FA8);
+        if (mc.player instanceof net.minecraft.client.network.AbstractClientPlayerEntity ap) {
+            net.minecraft.client.gui.PlayerSkinDrawer.draw(c, ap.getSkinTextures(), ix + 24, iy + 4, 16);
+        } else {
+            Draw.round(c, ix + 24, iy + 4, 16, 16, 5, 0xFF55444C);
+        }
+        String nick = mc.player.getName().getString();
+        String ping = currentPing(mc) + " ms";
+        String fps = mc.getCurrentFps() + " FPS";
+        int right = ix + iw - 10;
+        int fpsW = tr.getWidth(fps), pingW = tr.getWidth(ping);
+        c.drawTextWithShadow(tr, fps, right - fpsW, iy + 8, 0xFFD8D2DF);
+        right -= fpsW + 12;
+        c.drawTextWithShadow(tr, ping, right - pingW, iy + 8, 0xFFB8AFBF);
+        right -= pingW + 13;
+        c.drawTextWithShadow(tr, tr.trimToWidth(nick, Math.max(24, right - (ix + 46))), ix + 46, iy + 8, 0xFFF4EFF8);
     }
 
     /** Animations: smooth glowing selector that slides between hotbar slots. */
@@ -241,7 +259,7 @@ public class Hud {
 
     private static void drawCompass(DrawContext c, MinecraftClient mc, int w) {
         int panelW = 144 + (int) (Config.VAL[59] * 76);
-        int x = w / 2 - panelW / 2, y = 8;
+        int x = w / 2 - panelW / 2, y = Config.ON[80] ? 74 : 8;
         Draw.round(c, x, y, panelW, 29, 7, 0xC9180F0F);
         Draw.round(c, w / 2 - 1, y + 3, 2, 22, 1, 0xFF000000 | Config.color(59));
         String[] dirs = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
@@ -360,11 +378,82 @@ public class Hud {
             c.drawItem(stack, sx, y - 1);
             if (stack.isDamageable()) {
                 float left = Math.max(0f, (stack.getMaxDamage() - stack.getDamage()) / (float) stack.getMaxDamage());
-                int color = left > .55f ? 0xFF5FBF4A : left > .25f ? 0xFFFFB74D : 0xFFFF5252;
+                int color = Config.ON[93] ? (0xFF000000 | Config.color(93))
+                    : left > .55f ? 0xFF5FBF4A : left > .25f ? 0xFFFFB74D : 0xFFFF5252;
                 Draw.round(c, sx + 1, y + 19, 17, 3, 1, 0xFF423536);
                 if (left > 0) Draw.round(c, sx + 1, y + 19, Math.max(1, (int) (17 * left)), 3, 1, color);
             }
         }
+    }
+
+    private static void drawArrowNametags(DrawContext c, MinecraftClient mc, int w) {
+        if (mc.world == null || mc.player == null) return;
+        var projectiles = mc.world.getEntitiesByClass(net.minecraft.entity.projectile.PersistentProjectileEntity.class,
+            mc.player.getBoundingBox().expand(24.0), e -> e.isAlive());
+        int shown = 0, y = 40;
+        for (var projectile : projectiles) {
+            if (shown >= 4) break;
+            double distance = Math.sqrt(mc.player.squaredDistanceTo(projectile));
+            String text = "ARROW  " + String.format(java.util.Locale.ROOT, "%.1fm", distance);
+            int tw = mc.textRenderer.getWidth(text);
+            int x = w - tw - 18;
+            Draw.round(c, x - 5, y - 3, tw + 10, 15, 5, 0xB9161119);
+            c.drawTextWithShadow(mc.textRenderer, text, x, y, 0xFFFFD6A0);
+            y += 18; shown++;
+        }
+    }
+
+    private static void drawFallDamage(DrawContext c, MinecraftClient mc, int w, int h) {
+        var p = mc.player;
+        if (p.isOnGround() || p.getVelocity().y >= 0.0 || p.fallDistance < 1.0f) return;
+        float predicted = Math.max(0.0f, p.fallDistance - 3.0f);
+        String msg = "FALL  " + String.format(java.util.Locale.ROOT, "%.1f", p.fallDistance)
+            + "m  ·  ~" + Math.max(0, (int)Math.ceil(predicted)) + " dmg";
+        int tw = mc.textRenderer.getWidth(msg);
+        Draw.round(c, w / 2 - tw / 2 - 9, h / 2 + 38, tw + 18, 19, 7, 0xD51A1013);
+        c.drawCenteredTextWithShadow(mc.textRenderer, msg, w / 2, h / 2 + 44, 0xFFFFB6A0);
+    }
+
+    private static void drawSaturation(DrawContext c, MinecraftClient mc, int w, int h) {
+        float saturation = mc.player.getHungerManager().getSaturationLevel();
+        String text = "SAT " + String.format(java.util.Locale.ROOT, "%.1f", saturation);
+        int x = 8, y = h - 48;
+        Draw.round(c, x, y, mc.textRenderer.getWidth(text) + 16, 18, 6, 0xB9161119);
+        c.drawTextWithShadow(mc.textRenderer, text, x + 8, y + 5, 0xFFFFD58E);
+    }
+
+    private static void drawUseProgress(DrawContext c, MinecraftClient mc, int w, int h) {
+        var p = mc.player;
+        if (!p.isUsingItem()) return;
+        ItemStack stack = p.getActiveItem();
+        int max = Math.max(1, stack.getMaxUseTime(p));
+        float progress = Math.max(0f, Math.min(1f, (float)p.getItemUseTime() / max));
+        int bw = 92, x = w / 2 - bw / 2, y = h / 2 + 58;
+        Draw.round(c, x, y, bw, 8, 4, 0xCC18141A);
+        Draw.round(c, x, y, Math.max(2, (int)(bw * progress)), 8, 4, 0xFF000000 | Config.color(99));
+        c.drawCenteredTextWithShadow(mc.textRenderer, stack.getName().getString(), w / 2, y - 12, 0xFFEDE7F2);
+    }
+
+    private static void drawHitRange(DrawContext c, MinecraftClient mc, int w, int h) {
+        var target = mc.targetedEntity;
+        if (target == null || !target.isAlive()) return;
+        double distance = Math.sqrt(mc.player.squaredDistanceTo(target));
+        double limit = 2.5 + Config.VAL[105] * 5.0;
+        String label = String.format(java.util.Locale.ROOT, "HIT RANGE  %.1fm / %.1fm", distance, limit);
+        int tw = mc.textRenderer.getWidth(label);
+        int x = w / 2 - tw / 2, y = h / 2 + 88;
+        Draw.round(c, x - 8, y - 3, tw + 16, 18, 7, 0xD51A1013);
+        c.drawCenteredTextWithShadow(mc.textRenderer, label, w / 2, y + 2,
+            distance <= limit ? 0xFF91E5A8 : 0xFFFFB0A3);
+    }
+
+    private static void drawMaceHelper(DrawContext c, MinecraftClient mc, int w, int h) {
+        if (!mc.player.getMainHandStack().isOf(net.minecraft.item.Items.MACE)) return;
+        String status = mc.player.isOnGround() ? "MACE  ·  jump to build fall distance"
+            : "MACE  ·  " + String.format(java.util.Locale.ROOT, "%.1fm", mc.player.fallDistance);
+        int tw = mc.textRenderer.getWidth(status);
+        Draw.round(c, w / 2 - tw / 2 - 8, h / 2 + 74, tw + 16, 18, 6, 0xD51A1013);
+        c.drawCenteredTextWithShadow(mc.textRenderer, status, w / 2, h / 2 + 79, 0xFFFFD68F);
     }
 
     private static void drawCooldown(DrawContext c, MinecraftClient mc, int w, int h) {

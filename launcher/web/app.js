@@ -23,6 +23,7 @@ const ICON = {
   users: SVG('<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/>'),
   userPlus: SVG('<path d="M15 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>'),
   search: SVG('<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/>'),
+  music: SVG('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
   layers: SVG('<path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>'),
 };
 function paintIcons(root = document) {
@@ -46,9 +47,9 @@ const mock = (() => {
   const st = { nick: "Borsh", pet: 0, cosmetic: 0, model_cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
   const ok = v => new Promise(r => setTimeout(() => r(v), 60));
   return {
-    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "3.1.18-v25.6", skin: window.DEFAULT_SKIN, model: "auto-detect",
+    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "3.1.21-v25.9", skin: window.DEFAULT_SKIN, model: "auto-detect",
       mc_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft", inst_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft\\borsh", mc_found: true,
-      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.8.25-v25.6", installed_mod_version: "1.8.25-v25.6", mod_needs_update: false }),
+      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.8.29-v25.9", installed_mod_version: "1.8.29-v25.9", mod_needs_update: false }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
     account_status: () => ok({required:true,authenticated:false,username:"",server_configured:false}),
@@ -79,6 +80,7 @@ const mock = (() => {
     add_friend: n => ok(!/^[A-Za-z0-9_]{3,16}$/.test(n) ? { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" } : n.toLowerCase() === st.nick.toLowerCase() ? { ok: false, error: "Нельзя добавить самого себя" } : st.friends.some(x => x.toLowerCase() === n.toLowerCase()) ? { ok: false, error: "Этот игрок уже в друзьях" } : (st.friends.push(n), { ok: true, friends: [...st.friends] })),
     remove_friend: n => ok((st.friends = st.friends.filter(x => x.toLowerCase() !== n.toLowerCase()), { ok: true, friends: [...st.friends] })),
     reset_skin: () => ok({ ok: true, skin: window.DEFAULT_SKIN, model: "auto-detect" }),
+    search_music: () => ok({ok:true}), get_media_status: () => ok({title:"",artist:"",playing:false,position_seconds:0,duration_seconds:0,cover_data:""}), search_synced_lyrics: () => ok({ok:true,results:[]}), save_synced_lyrics: () => ok({ok:false,error:"Сохранение синхронизации доступно в лаунчере."}),
     open_folder: () => ok(true), minimize: () => ok(), close: () => ok(),
     launch() {
       let p = 0;
@@ -264,7 +266,8 @@ function setView(v) {
   if (v === "accounts") renderProfile();
   if (v === "mods") renderMods();
   if (v === "instances") renderInstances();
-  if (!["settings","friends","cosmetics","accounts","mods","killfx","instances","assistant"].includes(v)) requestAnimationFrame(fitCanvas);
+  if (v === "music") refreshMusic();
+  if (!["settings","friends","cosmetics","accounts","mods","killfx","instances","assistant","music"].includes(v)) requestAnimationFrame(fitCanvas);
 }
 
 function escapeHtml(value) {
@@ -622,6 +625,71 @@ async function refreshStatus() {
 }
 
 /* ───────── старт ───────── */
+let lastMediaKey = "", lastLyricsSearchKey = "", currentMedia = null;
+function mediaToast(title, message, error=false){ if(typeof toast==="function")toast(title,message,error); }
+function cleanMediaTitle(value){
+  return String(value||"")
+    .replace(/\s*[\[(](?:official\s+)?(?:music\s+)?(?:video|audio|lyrics?|visuali[sz]er)[^\])]*[\])]/gi," ")
+    .replace(/\s*[|·–—-]\s*(?:official\s+)?(?:music\s+)?(?:video|audio|lyrics?|visuali[sz]er)\b.*$/i," ")
+    .replace(/\s+/g," ").trim();
+}
+function mediaTitleMatches(candidate,expected){
+  const norm=v=>cleanMediaTitle(v).toLowerCase().replace(/[^a-zа-я0-9]+/gi,"").trim();
+  const a=norm(candidate), b=norm(expected);
+  if(!a||!b)return false;
+  if(a===b)return true;
+  return String(expected||"").split(/\s+[|·–—-]\s+/).some(part=>norm(part)===a);
+}
+function renderMediaStatus(data){
+  currentMedia=data||{};
+  const active=!!(data&&data.playing&&data.title);
+  const live=$("#musicLive"), title=$("#musicNowTitle"), artist=$("#musicNowArtist"), cover=$("#musicCover"), progress=$("#musicProgress");
+  if(live){live.classList.toggle("active",active);live.innerHTML=`<i></i> ${active?"MEDIA SESSION ACTIVE":"ОЖИДАНИЕ МЕДИА"}`;}
+  if(title)title.textContent=active?data.title:"Нет активного трека";
+  if(artist)artist.textContent=active?[data.artist,data.album,data.source].filter(Boolean).join(" · "):"Открой YouTube, Spotify или SoundCloud и запусти видео/музыку.";
+  if(cover){const src=data&&data.cover_data?`data:image/png;base64,${data.cover_data}`:"";if(cover.src!==src)cover.src=src;}
+  if(progress){const pct=active&&Number(data.duration_seconds)>0?Math.max(0,Math.min(100,Number(data.position_seconds)/Number(data.duration_seconds)*100)):0;progress.style.width=pct+"%";}
+  const key=active?`${data.title}|${data.artist}`:"";
+  if(key && key!==lastMediaKey){lastMediaKey=key;if(key!==lastLyricsSearchKey){lastLyricsSearchKey=key;searchSyncedLyrics(`${cleanMediaTitle(data.title)} ${data.artist||""}`,true,data.title,data.artist);}}
+  if(!active)lastMediaKey="";
+}
+async function refreshMusic(){
+  try{const data=api&&api.get_media_status?await api.get_media_status():null;renderMediaStatus(data||{});}
+  catch(e){renderMediaStatus({});}
+}
+function renderLyricsResults(results){
+  const host=$("#musicLyricsResults");if(!host)return;
+  if(!Array.isArray(results)||!results.length){host.innerHTML='<div class="music-empty">Синхронизированный текст не найден. Попробуй другое название или исполнителя.</div>';return;}
+  host.innerHTML=results.map((r,i)=>`<article class="music-result"><div class="music-result-copy"><b>${escapeHtml(r.track||"Без названия")}</b><small>${escapeHtml([r.artist,r.album,r.has_synced?"Есть таймкоды":"Только обычный текст"].filter(Boolean).join(" · "))}</small></div><button class="btn ${r.has_synced?"primary":""}" data-lyrics-index="${i}" ${r.has_synced?"":"disabled"}>${r.has_synced?"В HUD":"Нет тайминга"}</button></article>`).join("");
+  $$('[data-lyrics-index]',host).forEach(button=>button.onclick=async()=>{
+    const r=results[Number(button.dataset.lyricsIndex)];if(!r||!r.has_synced)return;
+    button.disabled=true;const saved=await api.save_synced_lyrics(r.track,r.artist,r.synced_lyrics);
+    if(saved&&saved.ok)mediaToast("Текст добавлен",`${r.track} — синхронизация появится под верхним HUD в Minecraft.`);
+    else mediaToast("Не удалось сохранить",saved?.error||"Ошибка записи",true);
+    button.disabled=false;
+  });
+}
+async function searchSyncedLyrics(query,auto=false,track="",artist=""){
+  const host=$("#musicLyricsResults");if(!query.trim())return;
+  if(host&&!auto)host.innerHTML='<div class="music-empty">Ищу синхронизированные строки…</div>';
+  try{
+    const found=await api.search_synced_lyrics(query);
+    if(!found||!found.ok){if(!auto)mediaToast("Поиск текста",found?.error||"Сервис недоступен",true);return;}
+    const results=found.results||[];
+    if(auto){
+      const norm=v=>cleanMediaTitle(v).toLowerCase().replace(/[^a-zа-я0-9]+/gi,"").trim();
+      const exact=results.find(r=>r.has_synced&&mediaTitleMatches(r.track,track)&&(!artist||norm(r.artist)===norm(artist)));
+      const titleOnly=exact||results.find(r=>r.has_synced&&mediaTitleMatches(r.track,track));
+      if(titleOnly){const saved=await api.save_synced_lyrics(titleOnly.track,titleOnly.artist,titleOnly.synced_lyrics);if(saved?.ok)mediaToast("Текст синхронизирован",`${titleOnly.track} добавлен в HUD Minecraft.`);}
+      if(host&&document.querySelector('[data-view="music"].active'))renderLyricsResults(results);
+    }else renderLyricsResults(results);
+  }catch(e){if(!auto)mediaToast("Ошибка поиска",String(e).slice(0,140),true);}
+}
+async function openMusicSearch(provider){
+  const query=$("#musicQuery")?.value.trim();if(!query)return mediaToast("Поиск музыки","Введи название песни или видео.",true);
+  const r=await api.search_music(provider,query);if(!r?.ok)mediaToast("Не удалось открыть поиск",r?.error||"",true);
+}
+
 async function start(a) {
   api = a; paintIcons();
   S = await api.init();
@@ -717,6 +785,13 @@ async function start(a) {
   $("#spin").onchange = e => BorshViewer.setSpin(e.target.checked);
 
   $$(".nav[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+  $("#musicSearchYoutube").onclick=()=>openMusicSearch("youtube");
+  $("#musicSearchSpotify").onclick=()=>openMusicSearch("spotify");
+  $("#musicSearchSoundcloud").onclick=()=>openMusicSearch("soundcloud");
+  $("#musicQuery").onkeydown=e=>{if(e.key==="Enter")openMusicSearch("youtube");};
+  $("#musicFindLyrics").onclick=()=>{const q=$("#musicQuery").value.trim()||[currentMedia?.title,currentMedia?.artist].filter(Boolean).join(" ");searchSyncedLyrics(q,false);};
+  $("#musicRefresh").onclick=refreshMusic;
+  setInterval(()=>refreshMusic(),3000);
   $$("[data-friend-tab]").forEach(b=>b.onclick=()=>{
     $$("[data-friend-tab]").forEach(x=>x.classList.toggle("active",x===b));
     const mode=b.dataset.friendTab;

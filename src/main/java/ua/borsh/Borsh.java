@@ -1,6 +1,7 @@
 package ua.borsh;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
@@ -12,7 +13,7 @@ import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
 
 public class Borsh implements ClientModInitializer {
-    public static KeyBinding duo, wheel, zoom, menu, partyMarker, phraseKey, graffitiKey;
+    public static KeyBinding duo, wheel, zoom, menu, partyMarker, phraseKey, graffitiKey, fastSwapKey, lockSlotKey;
     private boolean wasGround = true;
     private float lastHealth = -1f;
     private net.minecraft.entity.LivingEntity lastTrackedTarget;
@@ -56,6 +57,7 @@ public class Borsh implements ClientModInitializer {
         DiscordPresence.start();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> DiscordPresence.stop());
         Friends.load();
+        ClientSendMessageEvents.ALLOW_COMMAND.register(CommandSafe::allow);
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Emotes.leave());
         menu = KeyBindingHelper.registerKeyBinding(new KeyBinding("Открыть меню",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "Borsh Visual"));
@@ -71,6 +73,10 @@ public class Borsh implements ClientModInitializer {
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_P, "Borsh Visual"));
         graffitiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Граффити",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H, "Borsh Visual"));
+        fastSwapKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Fast Swap",
+            InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, "Borsh Visual"));
+        lockSlotKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("Lock Slot",
+            InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "Borsh Visual"));
         duo = KeyBindingHelper.registerKeyBinding(new KeyBinding("Совместные анимации (на друга)",
             InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "Borsh Visual"));
         HudRenderCallback.EVENT.register((ctx, tick) -> Hud.render(ctx));
@@ -80,6 +86,9 @@ public class Borsh implements ClientModInitializer {
         AttackEntityCallback.EVENT.register((player, world, hand, e, hit) -> {
             if (world.isClient && Config.ON[31]) Hud.hitMarker();
             if (world.isClient && Config.ON[92]) Hud.registerHit(e);
+            if (world.isClient && Config.ON[96]) WorldVisuals.spawnHitBubble(e);
+            if (world.isClient && Config.ON[103] && e instanceof net.minecraft.entity.player.PlayerEntity target
+                    && Friends.has(target.getName().getString())) return ActionResult.FAIL;
             if (world.isClient && Config.ON[46] && player.fallDistance > 0.1f && !player.isOnGround()) particleBurst(world, e.getX(), e.getY()+e.getHeight()*.5, e.getZ(), net.minecraft.particle.ParticleTypes.CRIT, 12);
             if (world.isClient && Config.ON[57]) particleBurst(world, e.getX(), e.getY()+e.getHeight()*.5, e.getZ(), net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK, 18);
             if (world.isClient && Config.ON[5]) for (int i = 0; i < (Config.ON[34] ? 2 : 5) + (int) (Config.VAL[5] * (Config.ON[34] ? 8 : 45)); i++) {
@@ -106,8 +115,10 @@ public class Borsh implements ClientModInitializer {
                 if (mc.currentScreen == null && mc.player != null && mc.world != null) Party.markCurrentTarget(mc);
             }
             if (mc.currentScreen != null && mc.currentScreen.getClass() == net.minecraft.client.gui.screen.TitleScreen.class) mc.setScreen(new BorshTitle());
+            AutoCommand.tick(mc);
             if (mc.player == null || mc.world == null || mc.isPaused()) return;
             PickupLogger.tick(mc);
+            Modules.handleSlotKeys(mc, fastSwapKey, lockSlotKey);
             Modules.tick(mc);
             if (++killConfigPoll >= 20) {
                 killConfigPoll = 0;

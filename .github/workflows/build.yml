@@ -1,10 +1,19 @@
-name: build
-on: [push, workflow_dispatch]
+name: Borsh Launcher
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  mod:
-    name: Build Fabric mod + Modrinth pack
-    runs-on: ubuntu-latest
+  build-launcher:
+    name: Build one self-contained Borsh Launcher
+    runs-on: windows-latest
+    env:
+      BORSH_API_URL: ${{ vars.BORSH_API_URL }}
+      BORSH_ACCOUNT_WEB_URL: ${{ vars.BORSH_ACCOUNT_WEB_URL }}
+      BORSH_DISCORD_APP_ID: ${{ vars.BORSH_DISCORD_APP_ID }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -15,55 +24,61 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Gradle 8.12
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.12'
-
-      - name: Build BorshVisual mod
-        run: gradle build --stacktrace --no-daemon
-
-      - name: Build Modrinth pack
-        run: python3 client.py
-
-      - name: Upload Modrinth pack
-        uses: actions/upload-artifact@v4
-        with:
-          name: BorshVisual-Client
-          path: BorshVisual-Client.mrpack
-          if-no-files-found: error
-
-      - name: Upload mod JAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: borshvisual-jar
-          path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
-          if-no-files-found: error
-
-  launcher:
-    name: Package Windows launcher
-    needs: mod
-    runs-on: windows-latest
-    env:
-      BORSH_API_URL: ${{ vars.BORSH_API_URL }}
-      BORSH_ACCOUNT_WEB_URL: ${{ vars.BORSH_ACCOUNT_WEB_URL }}
-      BORSH_DISCORD_APP_ID: ${{ vars.BORSH_DISCORD_APP_ID }}
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Download built mod
-        uses: actions/download-artifact@v4
-        with:
-          name: borshvisual-jar
-          path: launcher/mod
-
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: launcher/web-src/package-lock.json
+
+      - name: Build Fabric mod (internal step; not published separately)
+        shell: pwsh
+        run: .\gradlew.bat build --no-daemon --stacktrace
+
+      - name: Build launcher web viewer bundle
+        working-directory: launcher/web-src
+        run: |
+          npm ci
+          npm run build
+
+      - name: Audit cosmetic models and regression tests
+        shell: pwsh
+        run: |
+          python tools/audit_cosmetics.py
+          python tools/test_wearable_replacement.py
+          python tools/test_renderer_conflicts.py
+          python tools/test_weather_and_fps_v256.py
+          python tools/test_wing_mount_v258.py
+          python tools/test_v259_features.py
+          python -m compileall -q launcher tools auth_server
+          node tools/test_cosmetic_animations.js
+          node --check launcher/web/app.js
+          node --check launcher/web/viewer.js
+          node --input-type=module --check < launcher/web-src/viewer.src.js
+
+      - name: Embed the matching Fabric mod JAR into the launcher
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path launcher/mod | Out-Null
+          $jar = Get-ChildItem build/libs -Filter *.jar | Where-Object { $_.Name -notmatch '(-sources|-dev|-javadoc)\.jar$' } | Select-Object -First 1
+          if (-not $jar) { throw 'BorshVisual Fabric JAR was not produced.' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($jar.FullName)
+          try {
+            $entry = $archive.GetEntry('fabric.mod.json')
+            if (-not $entry) { throw 'The built JAR has no fabric.mod.json.' }
+            $reader = [System.IO.StreamReader]::new($entry.Open())
+            try { $metadata = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            if ($metadata.id -ne 'borshvisual' -or $metadata.version -ne '1.8.29-v25.9') {
+              throw "Unexpected mod metadata: $($metadata.id) $($metadata.version)"
+            }
+          } finally { $archive.Dispose() }
+          Copy-Item $jar.FullName launcher/mod/borshvisual.jar -Force
 
       - name: Install launcher dependencies
         run: pip install -r launcher/requirements.txt pyinstaller==6.11.1
@@ -71,63 +86,31 @@ jobs:
       - name: Write launcher endpoint configuration
         shell: pwsh
         run: |
-          $cfg = @{ api_url = "$env:BORSH_API_URL"; account_site_url = "$env:BORSH_ACCOUNT_WEB_URL"; discord_app_id = "$env:BORSH_DISCORD_APP_ID" } | ConvertTo-Json
+          $apiUrl = [string]$env:BORSH_API_URL
+          $accountUrl = [string]$env:BORSH_ACCOUNT_WEB_URL
+          $discordAppId = [string]$env:BORSH_DISCORD_APP_ID
+          $cfg = @{ api_url = $apiUrl.Trim(); account_site_url = $accountUrl.Trim(); discord_app_id = $discordAppId.Trim() } | ConvertTo-Json
           Set-Content -Path launcher/build_config.json -Value $cfg -Encoding utf8
 
-      - name: Package Borsh Launcher
-        run: >-
-          pyinstaller --onefile --noconsole --name BorshLauncher --icon launcher/borsh.ico
-          --add-data "launcher/build_config.json;." --add-data "launcher/web;web" --add-data "launcher/mod;mod"
-          --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all pypresence
-          --hidden-import clr --hidden-import minecraft_launcher_lib.microsoft_account launcher/borsh_launcher.py
+      - name: Package the only downloadable artifact
+        shell: pwsh
+        run: |
+          pyinstaller --clean --noconfirm --onefile --noconsole --name BorshLauncher --icon launcher/borsh.ico `
+            --add-data "launcher/build_config.json;." --add-data "launcher/web;web" --add-data "launcher/mod;mod" `
+            --collect-all webview --collect-all pythonnet --collect-all clr_loader --collect-all pypresence `
+            --collect-all winrt.windows.media.control --collect-all winrt.windows.storage.streams --collect-all PIL `
+            --hidden-import clr --hidden-import winrt.windows.media.control --hidden-import winrt.windows.storage.streams `
+            --hidden-import media_session --hidden-import minecraft_launcher_lib.microsoft_account launcher/borsh_launcher.py
+          if (-not (Test-Path dist/BorshLauncher.exe)) { throw 'PyInstaller did not create BorshLauncher.exe.' }
+          $files = @(Get-ChildItem dist -File)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'BorshLauncher.exe') {
+            throw "Expected exactly one launcher artifact, found: $($files.Name -join ', ')"
+          }
 
-      - name: Upload Windows launcher
+      - name: Upload only BorshLauncher.exe
         uses: actions/upload-artifact@v4
         with:
           name: BorshLauncher
           path: dist/BorshLauncher.exe
           if-no-files-found: error
-
-      - name: Create matched Windows release bundle
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path release/mod | Out-Null
-          Copy-Item dist/BorshLauncher.exe release/BorshLauncher.exe
-          Copy-Item launcher/mod/*.jar release/mod/
-          @'
-          BorshVisual v25.6 Ultimate Wings & FPS Foundation · Minecraft 1.21.4
-          Use this BorshLauncher.exe only with the mod JAR from this same package.
-          The launcher embeds the matching mod JAR and installs it into .minecraft/borsh/mods on launch. Old Borsh/Pulse cosmetic renderers are backed up to .minecraft/borsh/.borsh-backups/old-mods to prevent duplicate wearables. Borsh account login is required to play; registration is on the website after activation.
-          Do not combine the EXE and mod JAR from different GitHub Actions runs.
-          '@ | Set-Content release/README.txt -Encoding UTF8
-          Compress-Archive -Path release/* -DestinationPath BorshVisual-Windows-Complete.zip -Force
-
-      - name: Upload matched Windows release bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: BorshVisual-Windows-Complete
-          path: BorshVisual-Windows-Complete.zip
-          if-no-files-found: error
-
-  account-api:
-    name: Validate and package Borsh Account API
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Validate API
-        run: python -m compileall -q auth_server
-      - name: Upload API deployment files
-        uses: actions/upload-artifact@v4
-        with:
-          name: BorshVisual-Account-API
-          path: |
-            auth_server/**
-            render.yaml
-            AUTH-SERVER-SETUP.md
-            FUNPAY-AUTO-DELIVERY.md
-          if-no-files-found: error
+          compression-level: 0
