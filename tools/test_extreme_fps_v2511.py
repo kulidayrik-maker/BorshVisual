@@ -25,7 +25,10 @@ assert 'Arrays.sort' not in low_method and 'new long[' not in low_method, 'FPS m
 
 world_visuals = read('src/main/java/ua/borsh/WorldVisuals.java')
 assert 'PerformanceOptimizer.extreme() && !ModelCosmetics.isEquipped()' in world_visuals
-assert 'if (PerformanceOptimizer.extreme()) {\n            matrices.pop();\n            return;' in world_visuals
+assert 'if (PerformanceOptimizer.extreme()) return;' in world_visuals
+assert 'try {\n            matrices.translate(-camera.x, -camera.y, -camera.z);' in world_visuals
+assert '} finally {\n            matrices.pop();\n        }' in world_visuals
+assert 'World visuals pass skipped after render error' in world_visuals
 hud = read('src/main/java/ua/borsh/Hud.java')
 assert 'if (!PerformanceOptimizer.allowExtraHud()) return;' in hud
 hud_target = read('src/main/java/ua/borsh/TargetHud.java')
@@ -55,7 +58,7 @@ assert 'private static PredictionPath calculateTrajectory' in world
 workflow = read('.github/workflows/build.yml')
 assert workflow.count('uses: actions/upload-artifact@') == 1
 assert 'path: dist/BorshLauncher.exe' in workflow
-assert '1.8.31-v25.11' in workflow
+assert '1.8.32-v25.12' in workflow
 assert 'PerformanceOptimizer.allowDecorativeEffects()' in borsh
 assert 'PerformanceOptimizer.allowBorshParticles()' in borsh
-print('PASS v25.11: EXTREME reversible video profile, max-FPS world-render bypass, reduced HUD/particle work, cached model hierarchy, tick-cached projectile predictions, and launcher-only artifact.')
+print('PASS v25.12: EXTREME profile, render bypass, guarded matrix stack, reduced HUD/particle work, cached model hierarchy, tick-cached projectile predictions, and launcher-only artifact.')

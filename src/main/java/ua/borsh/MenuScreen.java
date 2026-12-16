@@ -245,8 +245,9 @@ public class MenuScreen extends Screen {
             Config.ON[id] = !Config.ON[id];
             if (id == 33) KillEffects.setEnabled(Config.ON[id]);
             if (id == 109) {
+                // Video-option changes are deferred by the client tick until the
+                // connected world has been stable for 60 ticks.
                 PerformanceOptimizer.resetAdaptiveQuality();
-                PerformanceOptimizer.syncGameOptions(client);
             }
             if (id == 110) WeatherSystem.setEnabled(Config.ON[id]);
             Config.save();

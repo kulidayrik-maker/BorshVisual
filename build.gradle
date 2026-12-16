@@ -1,5 +1,5 @@
 plugins { id 'fabric-loom' version '1.10.5' }
-version = '1.8.31-v25.11'
+version = '1.8.32-v25.12'
 group = 'ua.borsh'
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.4'

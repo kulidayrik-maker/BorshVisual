@@ -26,13 +26,18 @@ public final class PerformanceOptimizer {
     private static long lastStatsRefresh;
     private static double cachedAverageFrameMs;
     private static double cachedOnePercentLowFps;
-    private static Profile profile = Profile.EXTREME;
+    private static Profile profile = Profile.BALANCED;
     private static boolean smart = false;
     private static float adaptiveScale = 1.0f;
     private static long lastAdaptiveChange;
     private static OptionSnapshot optionSnapshot;
     private static Profile lastAppliedProfile;
     private static boolean optionsWereApplied;
+    // Do not touch Minecraft/Sodium video options during title-screen, login, or
+    // the first moments after a world is created. Some renderers rebuild pipelines
+    // when distance/graphics options change; doing that during JOIN can crash.
+    private static net.minecraft.client.world.ClientWorld stableWorld;
+    private static int stableWorldTicks;
 
     private record OptionSnapshot(GraphicsMode graphics, CloudRenderMode clouds, ParticlesMode particles,
                                   boolean ambientOcclusion, boolean entityShadows, boolean vsync,
@@ -93,23 +98,24 @@ public final class PerformanceOptimizer {
         Properties p = new Properties();
         try (Reader r = Files.newBufferedReader(FILE)) {
             p.load(r);
-            try { profile = Profile.valueOf(p.getProperty("profile", "EXTREME")); }
-            catch (IllegalArgumentException ignored) { profile = Profile.EXTREME; }
-            // v25.10's PERFORMANCE preset only throttled Borsh-owned geometry.
-            // Promote its old default to the new true game-level EXTREME preset once.
-            if ("PERFORMANCE".equals(p.getProperty("profile", "")) && !"2".equals(p.getProperty("schema", "1")))
-                profile = Profile.EXTREME;
+            String storedSchema = p.getProperty("schema", "1");
+            try { profile = Profile.valueOf(p.getProperty("profile", "BALANCED")); }
+            catch (IllegalArgumentException ignored) { profile = Profile.BALANCED; }
+            // v25.11 could silently escalate PERFORMANCE to EXTREME. Reset only
+            // pre-v25.12 profile choice once; the user can explicitly reselect EXTREME.
+            if (!"3".equals(storedSchema)) profile = Profile.BALANCED;
             smart = Boolean.parseBoolean(p.getProperty("smart", "false"));
             if (Boolean.parseBoolean(p.getProperty("snapshot.captured", "false"))) {
                 optionSnapshot = OptionSnapshot.read(p);
                 if (optionSnapshot == null) System.err.println("[BorshVisual] Invalid FPS options snapshot; it will be recaptured safely.");
             }
+            if (!"3".equals(storedSchema)) save();
         } catch (IOException e) { System.err.println("[BorshVisual] Performance config read failed: " + e); }
     }
 
     public static synchronized void save() {
         Properties p = new Properties();
-        p.setProperty("schema", "2");
+        p.setProperty("schema", "3");
         p.setProperty("profile", profile.name());
         p.setProperty("smart", Boolean.toString(smart));
         p.setProperty("snapshot.captured", Boolean.toString(optionSnapshot != null));
@@ -133,14 +139,23 @@ public final class PerformanceOptimizer {
     public static synchronized void setSmart(boolean value) { smart = value; save(); }
     public static synchronized boolean smart() { return smart; }
 
-    /** Called on the client tick, including menus, so settings restore even after leaving a world. */
+    /**
+     * Apply reversible local video settings only after the joined world is stable.
+     * Restoring settings is always allowed immediately, including while disconnecting.
+     */
     public static synchronized void syncGameOptions(MinecraftClient mc) {
         if (mc == null || mc.options == null) return;
         GameOptions options = mc.options;
         if (!enabled()) {
+            stableWorld = null;
+            stableWorldTicks = 0;
             if (optionSnapshot != null) {
-                optionSnapshot.apply(options);
-                options.write();
+                try {
+                    optionSnapshot.apply(options);
+                    options.write();
+                } catch (RuntimeException ex) {
+                    System.err.println("[BorshVisual] Could not restore video options: " + ex);
+                }
                 optionSnapshot = null;
                 lastAppliedProfile = null;
                 optionsWereApplied = false;
@@ -148,19 +163,74 @@ public final class PerformanceOptimizer {
             }
             return;
         }
-        if (optionSnapshot == null) {
-            optionSnapshot = OptionSnapshot.capture(options);
-            save();
+
+        // Migration recovery: if a prior build left EXTREME settings active, restore
+        // the saved original options on the title screen before the next server join.
+        if (profile == Profile.BALANCED && optionSnapshot != null && mc.player == null && mc.world == null) {
+            try {
+                optionSnapshot.apply(options);
+                options.write();
+                optionSnapshot = null;
+                optionsWereApplied = false;
+                lastAppliedProfile = null;
+                save();
+            } catch (RuntimeException ex) {
+                System.err.println("[BorshVisual] Could not restore migrated FPS settings on title screen: " + ex);
+            }
+            return;
         }
+
+        // Wait until the actual server world/player/network handler exist and have
+        // remained stable for 60 client ticks (~3 seconds). This avoids option
+        // callbacks while the client is switching from login screen to world.
+        if (mc.player == null || mc.world == null || mc.getNetworkHandler() == null) {
+            stableWorld = null;
+            stableWorldTicks = 0;
+            return;
+        }
+        if (stableWorld != mc.world) {
+            stableWorld = mc.world;
+            stableWorldTicks = 0;
+            return;
+        }
+        if (stableWorldTicks < 60) {
+            stableWorldTicks++;
+            return;
+        }
+
         if (lastAppliedProfile == profile && optionsWereApplied) return;
-        if (profile == Profile.BALANCED || profile == Profile.CUSTOM) {
-            optionSnapshot.apply(options);
-        } else {
-            applyProfile(options, optionSnapshot, profile);
+        try {
+            if (optionSnapshot == null) {
+                optionSnapshot = OptionSnapshot.capture(options);
+                save();
+            }
+            if (profile == Profile.BALANCED || profile == Profile.CUSTOM) {
+                optionSnapshot.apply(options);
+            } else {
+                applyProfile(options, optionSnapshot, profile);
+            }
+            options.write();
+            lastAppliedProfile = profile;
+            optionsWereApplied = true;
+        } catch (RuntimeException ex) {
+            // If Sodium/another renderer rejects a setting, roll back and turn the
+            // module off instead of taking down the entire Minecraft client.
+            try {
+                if (optionSnapshot != null) {
+                    optionSnapshot.apply(options);
+                    options.write();
+                }
+            } catch (RuntimeException restoreError) {
+                System.err.println("[BorshVisual] Video-option rollback also failed: " + restoreError);
+            }
+            optionSnapshot = null;
+            lastAppliedProfile = null;
+            optionsWereApplied = false;
+            Config.ON[109] = false;
+            Config.save();
+            save();
+            System.err.println("[BorshVisual] FPS Boost disabled after video-option error: " + ex);
         }
-        options.write();
-        lastAppliedProfile = profile;
-        optionsWereApplied = true;
     }
 
     private static void applyProfile(GameOptions options, OptionSnapshot original, Profile selected) {

@@ -74,7 +74,22 @@ public final class WorldVisuals {
         while (WAVES.size() > 12) WAVES.remove(0);
     }
 
+    private static String lastRenderFailure = "";
+
+    /** Keep optional Borsh cosmetics from crashing the entire Minecraft render loop. */
     public static void render(WorldRenderContext context) {
+        try {
+            renderInternal(context);
+        } catch (RuntimeException ex) {
+            String failure = ex.getClass().getName() + ": " + String.valueOf(ex.getMessage());
+            if (!failure.equals(lastRenderFailure)) {
+                lastRenderFailure = failure;
+                System.err.println("[BorshVisual] World visuals pass skipped after render error: " + failure);
+            }
+        }
+    }
+
+    private static void renderInternal(WorldRenderContext context) {
         PerformanceOptimizer.frame();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.world == null) return;
@@ -101,13 +116,11 @@ public final class WorldVisuals {
         lastRenderNanos = nowNanos;
         int segments = PerformanceOptimizer.geometryBudget(Config.ON[34] ? 28 : 56);
         matrices.push();
-        matrices.translate(-camera.x, -camera.y, -camera.z);
-        // Selected 3D accessory from the launcher catalogue (local player, third person only).
-        ModelCosmetics.render(mc, matrices, provider, player, thirdPerson);
-        if (PerformanceOptimizer.extreme()) {
-            matrices.pop();
-            return;
-        }
+        try {
+            matrices.translate(-camera.x, -camera.y, -camera.z);
+            // Selected 3D accessory from the launcher catalogue (local player, third person only).
+            ModelCosmetics.render(mc, matrices, provider, player, thirdPerson);
+            if (PerformanceOptimizer.extreme()) return;
         // A selected catalogue item is the only wearable slot: do not stack the legacy
         // procedural hat, wings, cape or head halo on top of it.
         boolean importedCosmeticEquipped = ModelCosmetics.isEquipped();
@@ -178,7 +191,9 @@ public final class WorldVisuals {
             if (style.orbit()) drawOrbit(lines, entry, other.getX(), other.getY()+.9, other.getZ(), other.age,
                 0xFFFF8B91, segments, .62);
         }
-        matrices.pop();
+        } finally {
+            matrices.pop();
+        }
     }
 
 

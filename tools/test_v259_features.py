@@ -60,9 +60,9 @@ assert all(url in launcher for url in (
     "https://soundcloud.com/search?q=",
     "https://lrclib.net/api/search?",
 ))
-assert "1.8.31-v25.11" in read("build.gradle")
-assert "1.8.31-v25.11" in read("src/main/resources/fabric.mod.json")
-assert "1.8.31-v25.11" in launcher
+assert "1.8.32-v25.12" in read("build.gradle")
+assert "1.8.32-v25.12" in read("src/main/resources/fabric.mod.json")
+assert "1.8.32-v25.12" in launcher
 assert "path: dist/BorshLauncher.exe" in workflow
 assert "name: BorshLauncher" in workflow
 assert "launcher/mod/borshvisual.jar" in workflow

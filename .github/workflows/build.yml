@@ -57,6 +57,7 @@ jobs:
           python tools/test_v259_features.py
           python tools/test_click_behavior_v2510.py
           python tools/test_extreme_fps_v2511.py
+          python tools/test_join_crash_guard_v2512.py
           python -m compileall -q launcher tools auth_server
           node tools/test_cosmetic_animations.js
           node --check launcher/web/app.js
@@ -79,7 +80,7 @@ jobs:
             if (-not $entry) { throw 'The built JAR has no fabric.mod.json.' }
             $reader = [System.IO.StreamReader]::new($entry.Open())
             try { $metadata = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-            if ($metadata.id -ne 'borshvisual' -or $metadata.version -ne '1.8.31-v25.11') {
+            if ($metadata.id -ne 'borshvisual' -or $metadata.version -ne '1.8.32-v25.12') {
               throw "Unexpected mod metadata: $($metadata.id) $($metadata.version)"
             }
           } finally { $archive.Dispose() }

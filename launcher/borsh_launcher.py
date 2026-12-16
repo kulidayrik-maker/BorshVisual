@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "3.1.23-v25.11"
-MOD_BUILD_VERSION = "1.8.31-v25.11"  # Fabric mod build shipped with this launcher
+APP_VERSION = "3.1.24-v25.12"
+MOD_BUILD_VERSION = "1.8.32-v25.12"  # Fabric mod build shipped with this launcher
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -123,7 +123,7 @@ def jar_has_conflicting_wearable_renderer(path: Path) -> bool:
         return False
 
 def quarantine_conflicting_wearable_renderers(mods_dir: Path, backup_dir: Path, keep: Path | None = None,
-                                                release_tag: str = "v25.11") -> list[str]:
+                                                release_tag: str = "v25.12") -> list[str]:
     """Move competing cosmetic renderers out of the active game mods directory.
 
     This is also called when the user changes a wearable while Minecraft is open.
@@ -1209,7 +1209,7 @@ class Api:
             mods_dir = self._inst() / "mods"
             quarantined = quarantine_conflicting_wearable_renderers(
                 mods_dir, self._inst() / ".borsh-backups" / "old-mods",
-                keep=mods_dir / "borshvisual.jar", release_tag="v25.11")
+                keep=mods_dir / "borshvisual.jar", release_tag="v25.12")
             if cosmetic_id == 0:
                 self.cfg["model_cosmetic"] = 0
                 self.cfg["pet"] = 0
