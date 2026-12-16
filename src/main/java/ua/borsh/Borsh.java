@@ -52,6 +52,7 @@ public class Borsh implements ClientModInitializer {
         Config.load();
         PerformanceOptimizer.load();
         WeatherSystem.load();
+        Config.ON[110] = WeatherSystem.enabled();
         Cosmetics.load();
         reloadWearableState();
         DiscordPresence.start();

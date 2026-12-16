@@ -36,7 +36,7 @@ counts = {
 }
 assert len(set(counts.values())) == 1, counts
 assert counts["NAMES"] == 111, counts
-for label in ("Auto Command", "Command Safe", "Sound Controller", "Optimization", "Weather"):
+for label in ("Auto Command", "Command Safe", "Sound Controller", "FPS Boost", "Weather"):
     assert f'"{label}"' in config, label
 assert all(x in menu for x in ("106,107,108", "new SoundControllerScreen()", "new OptimizationScreen()", "new WeatherScreen()"))
 assert '"Watermark / Top Status Pill"' in config
@@ -60,11 +60,11 @@ assert all(url in launcher for url in (
     "https://soundcloud.com/search?q=",
     "https://lrclib.net/api/search?",
 ))
-assert "1.8.29-v25.9" in read("build.gradle")
-assert "1.8.29-v25.9" in read("src/main/resources/fabric.mod.json")
-assert "1.8.29-v25.9" in launcher
+assert "1.8.30-v25.10" in read("build.gradle")
+assert "1.8.30-v25.10" in read("src/main/resources/fabric.mod.json")
+assert "1.8.30-v25.10" in launcher
 assert "path: dist/BorshLauncher.exe" in workflow
 assert "name: BorshLauncher" in workflow
 assert "launcher/mod/borshvisual.jar" in workflow
 assert "build/libs/*.jar" not in workflow
-print("PASS v25.9: 111 config entries aligned; Auto Command, Command Safe, Sound Controller, top HUD, media session, wet-surface geometry and launcher-only artifact checks passed.")
+print("PASS v25.10: 111 config entries aligned; Auto Command, Command Safe, Sound Controller, top HUD, media session, wet-surface geometry and launcher-only artifact checks passed.")

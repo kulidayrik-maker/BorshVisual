@@ -114,7 +114,7 @@ public class Config {
         "Hit Range",
         "Auto Command",
         "Command Safe",
-        "Sound Controller", "Optimization", "Weather"};
+        "Sound Controller", "FPS Boost", "Weather"};
     public static final String[] SLIDER = {
         null, null, null, null, null, "Количество", "Размер", "Радиус", "Размер", null, "Дальность", "Размер", "Приближение", "Густота", "Количество", "Плавность", "Время суток", "Медленность взмаха", null, null, null, null, null, "Порог здоровья", "Растяжение", "Громкость", "Громкость", "Густота", null, null, null, "Размер", "Интенсивность", "Количество", null, null, null, null, null, "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Количество", "Ширина", null, "Ширина", null, null, "Длина", null, null, null, null, null, "Радиус", "Радиус", "Дальность", null, null, "Волна ткани", null, "Время жизни", null, null, null, "Размах", "Скорость", null, "Порог голода", "Размер углов", "Расширение", "Скорость", "Высота", null, null, null, null, null, null, null, "Длительность", null, null, null, null, null, null, null, null, "Дальность", null, null, null, null, null};
     public static final boolean[] ON = {

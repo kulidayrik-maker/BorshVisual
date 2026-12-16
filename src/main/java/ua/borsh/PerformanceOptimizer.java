@@ -12,7 +12,7 @@ public final class PerformanceOptimizer {
     private static final long[] FRAME_NS = new long[3600]; // up to 60 s at 60 FPS
     private static int cursor, samples;
     private static long lastFrame;
-    private static Profile profile = Profile.BALANCED;
+    private static Profile profile = Profile.PERFORMANCE;
     private static boolean smart = false;
     private static float adaptiveScale = 1.0f;
     private static long lastAdaptiveChange;
@@ -23,7 +23,7 @@ public final class PerformanceOptimizer {
         Properties p = new Properties();
         try (Reader r = Files.newBufferedReader(FILE)) {
             p.load(r);
-            try { profile = Profile.valueOf(p.getProperty("profile", "BALANCED")); }
+            try { profile = Profile.valueOf(p.getProperty("profile", "PERFORMANCE")); }
             catch (IllegalArgumentException ignored) { profile = Profile.BALANCED; }
             smart = Boolean.parseBoolean(p.getProperty("smart", "false"));
         } catch (IOException e) { System.err.println("[BorshVisual] Performance config read failed: " + e); }
@@ -39,6 +39,7 @@ public final class PerformanceOptimizer {
     }
     public static synchronized void setProfile(Profile value) { profile = value == null ? Profile.BALANCED : value; adaptiveScale = 1f; save(); }
     public static synchronized Profile profile() { return profile; }
+    public static synchronized void resetAdaptiveQuality() { adaptiveScale = 1.0f; lastAdaptiveChange = 0L; }
     public static synchronized void setSmart(boolean value) { smart = value; save(); }
     public static synchronized boolean smart() { return smart; }
     public static synchronized void frame() {
@@ -47,7 +48,7 @@ public final class PerformanceOptimizer {
             FRAME_NS[cursor] = Math.max(1, now - lastFrame);
             cursor = (cursor + 1) % FRAME_NS.length;
             samples = Math.min(samples + 1, FRAME_NS.length);
-            if (smart && samples >= 30 && now - lastAdaptiveChange > 3_000_000_000L) {
+            if (enabled() && smart && samples >= 30 && now - lastAdaptiveChange > 3_000_000_000L) {
                 double avg = averageFrameMs();
                 if (avg > targetFrameMs() * 1.20 && adaptiveScale > .35f) { adaptiveScale = Math.max(.35f, adaptiveScale - .15f); lastAdaptiveChange = now; }
                 else if (avg < targetFrameMs() * .78 && adaptiveScale < 1f) { adaptiveScale = Math.min(1f, adaptiveScale + .10f); lastAdaptiveChange = now; }
@@ -66,8 +67,12 @@ public final class PerformanceOptimizer {
     public static synchronized double currentFps() { double ms=averageFrameMs(); return ms <= 0 ? 0 : 1000.0/ms; }
     public static synchronized double heapUsedMb() { Runtime r=Runtime.getRuntime(); return (r.totalMemory()-r.freeMemory())/1048576.0; }
     public static synchronized double heapMaxMb() { return Runtime.getRuntime().maxMemory()/1048576.0; }
+    /** Whether the FPS Boost module is enabled from the main feature list. */
+    public static synchronized boolean enabled() { return Config.ON.length > 109 && Config.ON[109]; }
+
     /** Quality multiplier consumed by Borsh's own decorative renderers/particle emitters. */
     public static synchronized float quality() {
+        if (!enabled()) return 1f;
         float base = switch (profile) { case PERFORMANCE -> .72f; case COMPETITIVE -> .50f; case ULTRA -> .25f; default -> 1f; };
         return Math.max(.15f, Math.min(1f, base * adaptiveScale));
     }
@@ -76,6 +81,7 @@ public final class PerformanceOptimizer {
     public static synchronized int geometryBudget(int normal) { return Math.max(6, Math.round(normal * quality())); }
     public static synchronized int entityBudget(int normal) { return Math.max(1, Math.round(normal * quality())); }
     public static synchronized double cosmeticRenderDistance() {
+        if (!enabled()) return 64.0;
         return switch (profile) {
             case ULTRA -> 20.0;
             case COMPETITIVE -> 32.0;

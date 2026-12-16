@@ -38,7 +38,12 @@ public final class WeatherScreen extends Screen {
     @Override public boolean mouseClicked(double mx, double my, int button) {
         if (button == 0) {
             int x = left(), y = top(), w = panelW();
-            if (mx >= x + 14 && mx < x + w - 14 && my >= y + 58 && my < y + 96) { WeatherSystem.toggle(); return true; }
+            if (mx >= x + 14 && mx < x + w - 14 && my >= y + 58 && my < y + 96) {
+                WeatherSystem.setEnabled(!WeatherSystem.enabled());
+                Config.ON[110] = WeatherSystem.enabled();
+                Config.save();
+                return true;
+            }
             if (mx >= x + 14 && mx < x + w - 14 && my >= y + 102 && my < y + 140) { WeatherSystem.togglePuddles(); return true; }
             if (mx >= x + 14 && mx < x + w - 14 && my >= y + 146 && my < y + 180) { WeatherSystem.cycleIntensity(); return true; }
         }

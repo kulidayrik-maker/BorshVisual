@@ -60,7 +60,11 @@ public final class WeatherSystem {
     public static synchronized boolean enabled() { return enabled; }
     public static synchronized boolean puddles() { return puddles; }
     public static synchronized int intensity() { return intensity; }
-    public static synchronized void toggle() { enabled = !enabled; save(); }
+    public static synchronized void setEnabled(boolean value) {
+        enabled = value;
+        save();
+    }
+    public static synchronized void toggle() { setEnabled(!enabled); }
     public static synchronized void togglePuddles() { puddles = !puddles; save(); }
     public static synchronized void cycleIntensity() { intensity = intensity % 3 + 1; save(); }
 
@@ -88,7 +92,7 @@ public final class WeatherSystem {
         }
 
         if (!puddles() || PerformanceOptimizer.quality() < .48f) return;
-        int puddleBudget = PerformanceOptimizer.profile() == PerformanceOptimizer.Profile.ULTRA ? 0 : (level == 3 ? 8 : 6);
+        int puddleBudget = PerformanceOptimizer.enabled() && PerformanceOptimizer.profile() == PerformanceOptimizer.Profile.ULTRA ? 0 : (level == 3 ? 8 : 6);
         if (puddleBudget == 0) return;
         refreshPuddles(mc, (int)Math.floor(px), (int)Math.floor(pz), tick);
         int count = Math.min(puddleCount, puddleBudget);

@@ -7,7 +7,7 @@ import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 
 public class MenuScreen extends Screen {
-    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Particles", "3D", "Party", "FPS Boost", "Weather"};
+    private static final String[] TABS = {"Visuals", "HUD", "Utilities", "Particles", "3D", "Party"};
     // Existing module IDs are retained. The same module may appear in more than one
     // logical category when it affects both the world and the HUD.
     private static final int[][] GROUPS = {
@@ -22,7 +22,7 @@ public class MenuScreen extends Screen {
     private final long opened = Util.getMeasuringTimeMs();
     private final float[] state = new float[Config.NAMES.length];
     private int scroll;
-    private static final int[] ORDER = {0, 1, 2, 3, 4, 5, 6, 7};
+    private static final int[] ORDER = {0, 1, 2, 3, 4, 5};
     private int dragFrom = -1;
     private double dragStartX;
     private boolean dragMoved;
@@ -106,12 +106,12 @@ public class MenuScreen extends Screen {
         int[] group = group();
         int colW = columnsWidth();
         int maxRows = visibleRows();
-        String hint = "Нажми на функцию · ••• — параметры · колесо — прокрутка";
+        String hint = "ЛКМ — включить/выключить · ПКМ — настройки · колесо — прокрутка";
         for (int n = scroll * 2; n < group.length && n < (scroll + maxRows) * 2; n++) {
             int id = group[n];
             int col = n % 2, row = n / 2 - scroll;
             int rx = x + 12 + col * (colW + 8), ry = contentTop() + row * rowHeight();
-            boolean active = Config.ON[id] || id == 108 || id == 109 || id == 110;
+            boolean active = Config.ON[id];
             state[id] += ((active ? 1f : 0f) - state[id]) * 0.22f;
             boolean hover = in(mx, my, rx, ry, colW, 20);
             if (hover) hint = Config.NAMES[id] + " — " + help(id);
@@ -191,7 +191,9 @@ public class MenuScreen extends Screen {
             case 105 -> "показывает расстояние до цели и настраиваемую дальность удара";
             case 106 -> "отправляет команды из config-файла только на совпадающем сервере";
             case 107 -> "останавливает случайные опасные команды вроде /ban или /stop";
-            case 108 -> "отдельный микшер громкости категорий Minecraft";
+            case 108 -> "включает Sound Controller; ПКМ открывает микшер громкости Minecraft";
+            case 109 -> "FPS Boost: ограничивает декоративные эффекты и нагрузку рендерера по выбранному профилю";
+            case 110 -> "клиентский синий дождь и мокрые поверхности; ПКМ открывает настройки погоды";
             case 87 -> "плавный селектор, скользящий между слотами хотбара";
             case 88 -> "высокий светящийся маяк на метках Party";
             case 89 -> "компактная панель 27 слотов инвентаря в стиле Pulse HUD";
@@ -218,7 +220,11 @@ public class MenuScreen extends Screen {
         int tabW = Math.min(92, Math.max(30, (w - 48) / TABS.length));
         for (int i = 0; i < TABS.length; i++) {
             int tx = x + 12 + i * (tabW + 4), ty = y + 48;
-            if (in(mx, my, tx, ty, tabW, 21)) { if (ORDER[i] == 6) { client.setScreen(new OptimizationScreen()); return true; } if (ORDER[i] == 7) { client.setScreen(new WeatherScreen()); return true; } dragFrom = i; dragStartX = mx; dragMoved = false; return true; }
+            if (in(mx, my, tx, ty, tabW, 21)) {
+                if (button != 0) return true;
+                dragFrom = i; dragStartX = mx; dragMoved = false;
+                return true;
+            }
         }
         int[] group = group();
         int colW = columnsWidth(), maxRows = visibleRows();
@@ -226,15 +232,22 @@ public class MenuScreen extends Screen {
             int id = group[n], col = n % 2, row = n / 2 - scroll;
             int rx = x + 12 + col * (colW + 8), ry = contentTop() + row * rowHeight();
             if (!in(mx, my, rx, ry, colW, 20)) continue;
-            if (id == 108) { client.setScreen(new SoundControllerScreen()); return true; }
-            if (id == 109) { client.setScreen(new OptimizationScreen()); return true; }
-            if (id == 110) { client.setScreen(new WeatherScreen()); return true; }
-            if (button == 1 || in(mx, my, rx + colW - 51, ry, 51, 20)) client.setScreen(new SettingsScreen(id));
-            else {
-                Config.ON[id] = !Config.ON[id];
-                if (id == 33) KillEffects.setEnabled(Config.ON[id]);
-                Hud.notify(Config.NAMES[id] + (Config.ON[id] ? " включено" : " выключено"));
+            if (button == 1) {
+                // Right-click anywhere on a function opens its dedicated settings screen.
+                if (id == 108) client.setScreen(new SoundControllerScreen());
+                else if (id == 109) client.setScreen(new OptimizationScreen());
+                else if (id == 110) client.setScreen(new WeatherScreen());
+                else client.setScreen(new SettingsScreen(id));
+                return true;
             }
+            if (button != 0) return true;
+
+            Config.ON[id] = !Config.ON[id];
+            if (id == 33) KillEffects.setEnabled(Config.ON[id]);
+            if (id == 109) PerformanceOptimizer.resetAdaptiveQuality();
+            if (id == 110) WeatherSystem.setEnabled(Config.ON[id]);
+            Config.save();
+            Hud.notify(Config.NAMES[id] + (Config.ON[id] ? " включено" : " выключено"));
             return true;
         }
         for (int i = 0; i < Config.COLORS.length; i++) {

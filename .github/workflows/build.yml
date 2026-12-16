@@ -55,11 +55,15 @@ jobs:
           python tools/test_weather_and_fps_v256.py
           python tools/test_wing_mount_v258.py
           python tools/test_v259_features.py
+          python tools/test_click_behavior_v2510.py
           python -m compileall -q launcher tools auth_server
           node tools/test_cosmetic_animations.js
           node --check launcher/web/app.js
           node --check launcher/web/viewer.js
-          node --input-type=module --check < launcher/web-src/viewer.src.js
+          $viewerCheck = Join-Path $env:RUNNER_TEMP 'borsh-viewer-check.mjs'
+          Copy-Item launcher/web-src/viewer.src.js $viewerCheck -Force
+          node --check $viewerCheck
+          if ($LASTEXITCODE -ne 0) { throw 'ES module viewer source syntax check failed.' }
 
       - name: Embed the matching Fabric mod JAR into the launcher
         shell: pwsh
@@ -74,7 +78,7 @@ jobs:
             if (-not $entry) { throw 'The built JAR has no fabric.mod.json.' }
             $reader = [System.IO.StreamReader]::new($entry.Open())
             try { $metadata = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-            if ($metadata.id -ne 'borshvisual' -or $metadata.version -ne '1.8.29-v25.9') {
+            if ($metadata.id -ne 'borshvisual' -or $metadata.version -ne '1.8.30-v25.10') {
               throw "Unexpected mod metadata: $($metadata.id) $($metadata.version)"
             }
           } finally { $archive.Dispose() }
