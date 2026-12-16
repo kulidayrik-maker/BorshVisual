@@ -60,11 +60,11 @@ assert all(url in launcher for url in (
     "https://soundcloud.com/search?q=",
     "https://lrclib.net/api/search?",
 ))
-assert "1.8.30-v25.10" in read("build.gradle")
-assert "1.8.30-v25.10" in read("src/main/resources/fabric.mod.json")
-assert "1.8.30-v25.10" in launcher
+assert "1.8.31-v25.11" in read("build.gradle")
+assert "1.8.31-v25.11" in read("src/main/resources/fabric.mod.json")
+assert "1.8.31-v25.11" in launcher
 assert "path: dist/BorshLauncher.exe" in workflow
 assert "name: BorshLauncher" in workflow
 assert "launcher/mod/borshvisual.jar" in workflow
 assert "build/libs/*.jar" not in workflow
-print("PASS v25.10: 111 config entries aligned; Auto Command, Command Safe, Sound Controller, top HUD, media session, wet-surface geometry and launcher-only artifact checks passed.")
+print("PASS v25.11 (v25.9 feature regression): 111 config entries aligned; Auto Command, Command Safe, Sound Controller, top HUD, media session, wet-surface geometry and launcher-only artifact checks passed.")

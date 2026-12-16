@@ -52,6 +52,9 @@ public class Hud {
             drawIsland(c, mc, w);
             MediaHud.render(c, mc, w);
         }
+        // Max-FPS mode keeps the compact status/media island but avoids the extra
+        // per-frame text, inventory, target and graph overlays from Borsh.
+        if (!PerformanceOptimizer.allowExtraHud()) return;
         sampleGraphs(mc);
         if (Config.ON[59]) drawCompass(c, mc, w);
         int graphTop = Config.ON[80] ? 74 : (Config.ON[59] ? 42 : 8);

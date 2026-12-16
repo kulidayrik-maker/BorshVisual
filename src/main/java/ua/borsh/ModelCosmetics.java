@@ -51,6 +51,11 @@ public final class ModelCosmetics {
     private static NativeImageBackedTexture texture;
     private static Map<String, AnimationTrack> animations = Map.of();
     private static String lastError = "";
+    // Parsed once per selected model. The previous renderer rebuilt a bone map and
+    // scanned every bone for every parent on every frame (O(n²) traversal).
+    private static List<JsonObject> rootBones = List.of();
+    private static Map<String, List<JsonObject>> boneChildren = Map.of();
+    private static float cachedTextureWidth = 64f, cachedTextureHeight = 64f;
 
     private static final class Keyframe {
         final float time;
@@ -93,8 +98,10 @@ public final class ModelCosmetics {
 
     public static void tick(MinecraftClient mc) {
         if (mc == null) return;
-        // Load immediately on the first client tick; afterwards poll every 5 ticks.
-        if (lastPoll++ % 5 != 0) return;
+        // Load immediately on the first client tick. Poll more slowly in EXTREME:
+        // launcher selections still update, but base64 model files are not reread four times/second.
+        int pollInterval = PerformanceOptimizer.extreme() ? 20 : 5;
+        if (lastPoll++ % pollInterval != 0) return;
         reloadIfChanged(mc);
     }
 
@@ -140,6 +147,7 @@ public final class ModelCosmetics {
             mc.getTextureManager().registerTexture(TEXTURE_ID, next);
             texture = next;
             selected = root;
+            prepareGeometryCache(modelJson);
             animations = parseAnimations(modelJson);
             lastContent = raw;
             lastError = "";
@@ -164,9 +172,53 @@ public final class ModelCosmetics {
         }
     }
 
+    private static void prepareGeometryCache(JsonObject modelJson) {
+        List<JsonObject> roots = new ArrayList<>();
+        List<JsonObject> boneOrder = new ArrayList<>();
+        Map<String, JsonObject> byName = new HashMap<>();
+        Map<String, List<JsonObject>> children = new HashMap<>();
+        cachedTextureWidth = cachedTextureHeight = 64f;
+        try {
+            JsonObject model = modelJson.getAsJsonObject("model");
+            JsonArray geometries = model.getAsJsonArray("minecraft:geometry");
+            if (geometries == null || geometries.isEmpty() || !geometries.get(0).isJsonObject()) {
+                rootBones = List.of(); boneChildren = Map.of(); return;
+            }
+            JsonObject geometry = geometries.get(0).getAsJsonObject();
+            JsonObject description = geometry.has("description") && geometry.get("description").isJsonObject()
+                ? geometry.getAsJsonObject("description") : new JsonObject();
+            cachedTextureWidth = Math.max(1f, getFloat(description, "texture_width", 64));
+            cachedTextureHeight = Math.max(1f, getFloat(description, "texture_height", 64));
+            JsonArray bones = geometry.has("bones") && geometry.get("bones").isJsonArray()
+                ? geometry.getAsJsonArray("bones") : new JsonArray();
+            for (JsonElement element : bones) {
+                if (!element.isJsonObject()) continue;
+                JsonObject bone = element.getAsJsonObject();
+                boneOrder.add(bone);
+                String name = getString(bone, "name", "");
+                if (!name.isEmpty()) byName.put(name, bone);
+            }
+            for (JsonObject bone : boneOrder) {
+                String parent = getString(bone, "parent", "");
+                if (parent.isEmpty() || !byName.containsKey(parent)) roots.add(bone);
+                else children.computeIfAbsent(parent, key -> new ArrayList<>()).add(bone);
+            }
+        } catch (RuntimeException ex) {
+            roots.clear(); children.clear();
+            System.err.println("[BorshVisual] Cosmetic geometry cache skipped: " + ex.getMessage());
+        }
+        rootBones = List.copyOf(roots);
+        Map<String, List<JsonObject>> immutable = new HashMap<>();
+        for (var entry : children.entrySet()) immutable.put(entry.getKey(), List.copyOf(entry.getValue()));
+        boneChildren = Map.copyOf(immutable);
+    }
+
     private static void clearActiveModel(MinecraftClient mc) {
         selected = null;
         animations = Map.of();
+        rootBones = List.of();
+        boneChildren = Map.of();
+        cachedTextureWidth = cachedTextureHeight = 64f;
         try { mc.getTextureManager().destroyTexture(TEXTURE_ID); } catch (Exception ignored) {}
         texture = null;
     }
@@ -205,18 +257,14 @@ public final class ModelCosmetics {
             // The renderer owns one authoritative document. Refuse malformed roots
             // instead of falling back to a previously selected model.
             if (modelJson == null || !modelJson.has("model") || !modelJson.has("texture")) return;
-            JsonObject model = modelJson.getAsJsonObject("model");
-            JsonArray geometries = model.getAsJsonArray("minecraft:geometry");
-            if (geometries == null || geometries.isEmpty()) return;
-            JsonObject geometry = geometries.get(0).getAsJsonObject();
-            JsonObject description = geometry.has("description") ? geometry.getAsJsonObject("description") : new JsonObject();
-            float textureWidth = getFloat(description, "texture_width", 64);
+            if (rootBones.isEmpty()) return;
+            float textureWidth = cachedTextureWidth;
             JsonObject textureAnimation = modelJson.has("textureAnimation") && modelJson.get("textureAnimation").isJsonObject()
                 ? modelJson.getAsJsonObject("textureAnimation") : null;
             int frameCount = textureAnimation == null ? 1 : Math.max(1, getInt(textureAnimation, "frameCount", 1));
             int frameHeight = textureAnimation == null ? 0 : getInt(textureAnimation, "frameHeight", 0);
             float textureHeight = frameCount > 1 && frameHeight > 0
-                ? frameHeight : getFloat(description, "texture_height", 64);
+                ? frameHeight : cachedTextureHeight;
             int frameTime = textureAnimation == null ? 1 : Math.max(1, getInt(textureAnimation, "frameTime", 5));
             int textureFrame = frameCount > 1
                 ? (int)((System.currentTimeMillis() / 50L / frameTime) % frameCount) : 0;
@@ -305,20 +353,9 @@ public final class ModelCosmetics {
             matrices.scale(scale, scale, scale);
 
             VertexConsumer out = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(TEXTURE_ID));
-            JsonArray bones = geometry.has("bones") ? geometry.getAsJsonArray("bones") : new JsonArray();
-            Map<String, JsonObject> byName = new HashMap<>();
-            for (JsonElement element : bones) {
-                if (!element.isJsonObject()) continue;
-                JsonObject bone = element.getAsJsonObject();
-                byName.put(getString(bone, "name", ""), bone);
-            }
-            for (JsonElement element : bones) {
-                if (!element.isJsonObject()) continue;
-                JsonObject bone = element.getAsJsonObject();
-                if (!bone.has("parent") || !byName.containsKey(bone.get("parent").getAsString())) {
-                    renderBone(out, matrices, bone, byName, textureWidth, textureHeight,
-                        textureFrame, frameCount, animation, animationTime, 0);
-                }
+            for (JsonObject bone : rootBones) {
+                renderBone(out, matrices, bone, boneChildren, textureWidth, textureHeight,
+                    textureFrame, frameCount, animation, animationTime, 0);
             }
             matrices.pop();
             matricesPushed = false;
@@ -335,7 +372,7 @@ public final class ModelCosmetics {
     }
 
     private static void renderBone(VertexConsumer out, MatrixStack matrices, JsonObject bone,
-                                   Map<String, JsonObject> byName, float tw, float th,
+                                   Map<String, List<JsonObject>> childrenByParent, float tw, float th,
                                    int textureFrame, int frameCount,
                                    AnimationTrack animation, float animationTime, int depth) {
         if (depth > 20 || getBoolean(bone, "neverRender", false)) return;
@@ -363,9 +400,9 @@ public final class ModelCosmetics {
                 }
             }
             String name = getString(bone, "name", "");
-            for (JsonObject child : byName.values()) {
-                if (child.has("parent") && name.equals(child.get("parent").getAsString()))
-                    renderBone(out, matrices, child, byName, tw, th, textureFrame, frameCount, animation, animationTime, depth + 1);
+            for (JsonObject child : childrenByParent.getOrDefault(name, List.of())) {
+                renderBone(out, matrices, child, childrenByParent, tw, th,
+                    textureFrame, frameCount, animation, animationTime, depth + 1);
             }
         } finally {
             matrices.pop();

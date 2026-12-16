@@ -22,12 +22,33 @@ public final class WorldVisuals {
     private static long lastRenderNanos;
     private static int lastRenderTick = Integer.MIN_VALUE;
     private static int lastRenderDeltaBits = Integer.MIN_VALUE;
+    // Projectile prediction is CPU-heavy because it raycasts many segments. Rebuild
+    // only when the simulation tick changes; draw the cached path on every frame.
+    private static net.minecraft.world.World predictionWorld;
+    private static long predictionTick = Long.MIN_VALUE;
+    private static List<PredictionPath> predictionPaths = List.of();
+    // Entity queries are likewise cached per simulation tick instead of repeating
+    // broad world scans for every interpolated render frame.
+    private static net.minecraft.world.World livingCacheWorld, itemCacheWorld;
+    private static long livingCacheTick = Long.MIN_VALUE, itemCacheTick = Long.MIN_VALUE;
+    private static net.minecraft.entity.player.PlayerEntity itemCachePlayer;
+    private static List<net.minecraft.entity.LivingEntity> cachedLivingTargets = List.of();
+    private static List<ItemEntity> cachedDroppedItems = List.of();
     private WorldVisuals() {}
 
     private static final class HitBubble {
         final double x, y, z;
         final long created;
         HitBubble(double x, double y, double z) { this.x=x; this.y=y; this.z=z; this.created=System.currentTimeMillis(); }
+    }
+
+    private static final class PredictionPath {
+        final List<Vec3d> points;
+        final boolean impact;
+        PredictionPath(List<Vec3d> points, boolean impact) {
+            this.points = List.copyOf(points);
+            this.impact = impact;
+        }
     }
 
     private static final class Wave {
@@ -57,6 +78,10 @@ public final class WorldVisuals {
         PerformanceOptimizer.frame();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.world == null) return;
+        // EXTREME is intentionally a real render bypass, not only a lower polygon
+        // count. Keep the selected imported wearable (the main cosmetic users equip),
+        // but skip all other Borsh world passes before buffers and entity lists are touched.
+        if (PerformanceOptimizer.extreme() && !ModelCosmetics.isEquipped()) return;
         MatrixStack matrices = context.matrixStack();
         var provider = context.consumers();
         if (matrices == null || provider == null) return;
@@ -79,6 +104,10 @@ public final class WorldVisuals {
         matrices.translate(-camera.x, -camera.y, -camera.z);
         // Selected 3D accessory from the launcher catalogue (local player, third person only).
         ModelCosmetics.render(mc, matrices, provider, player, thirdPerson);
+        if (PerformanceOptimizer.extreme()) {
+            matrices.pop();
+            return;
+        }
         // A selected catalogue item is the only wearable slot: do not stack the legacy
         // procedural hat, wings, cape or head halo on top of it.
         boolean importedCosmeticEquipped = ModelCosmetics.isEquipped();
@@ -90,8 +119,12 @@ public final class WorldVisuals {
             || legacyEffectEquipped || legacyWingsEquipped;
         MatrixStack.Entry entry = matrices.peek();
         VertexConsumer lines = provider.getBuffer(RenderLayer.getLines());
-        VertexConsumer puddleSurface = provider.getBuffer(RenderLayer.getDebugTriangleFan());
-        WeatherSystem.render(mc, matrices, lines, puddleSurface);
+        // Do not request a translucent surface buffer on ordinary frames when the
+        // optional weather module is disabled.
+        if (WeatherSystem.enabled()) {
+            VertexConsumer puddleSurface = provider.getBuffer(RenderLayer.getDebugTriangleFan());
+            WeatherSystem.render(mc, matrices, lines, puddleSurface);
+        }
         if (thirdPerson && Config.ON[95]) drawWireBox(lines, entry,
             player.getBoundingBox().expand(.055, .025, .055), Config.color(95), 185);
         drawHitBubbles(lines, entry, segments);
@@ -120,14 +153,16 @@ public final class WorldVisuals {
         if (Config.ON[83]) drawPredictions(mc, lines, entry);
         if (Config.ON[85]) drawHitboxCorners(mc, lines, entry, player, pt);
         if (Config.ON[86]) drawBlockOverlay(mc, lines, entry);
-        drawWaves(lines, entry, segments);
+        // The most expensive decorative world effects are omitted only in the
+        // explicitly selected EXTREME profile; normal profiles preserve them.
+        if (!PerformanceOptimizer.extreme()) drawWaves(lines, entry, segments);
         if (Config.ON[72] || Config.ON[73]) drawPlayerOverlays(mc, lines, entry, player);
         if (Config.ON[74]) drawDroppedItems(mc, lines, entry, player);
-        drawPartyMarkers(mc, lines, entry);
-        if (Config.ON[77]) drawGraffiti(lines, entry, mc.world.getRegistryKey().getValue().toString());
+        if (!PerformanceOptimizer.extreme()) drawPartyMarkers(mc, lines, entry);
+        if (Config.ON[77] && !PerformanceOptimizer.extreme()) drawGraffiti(lines, entry, mc.world.getRegistryKey().getValue().toString());
 
         // Render equipment advertised by online Borsh friends (their client publishes the state via Firebase).
-        for (var other : mc.world.getPlayers()) {
+        if (!PerformanceOptimizer.extreme()) for (var other : mc.world.getPlayers()) {
             if (other == player || !other.isAlive() || other.squaredDistanceTo(player) > cosmeticRangeSq) continue;
             Emotes.RemoteStyle style = Emotes.remoteStyle(other);
             if (style == null || !Emotes.remoteVisible(other)) continue;
@@ -247,6 +282,30 @@ public final class WorldVisuals {
         }
     }
 
+    private static void refreshLivingTargetCache(MinecraftClient mc, net.minecraft.entity.player.PlayerEntity self) {
+        long tick = mc.world.getTime();
+        if (livingCacheWorld == mc.world && livingCacheTick == tick) return;
+        livingCacheWorld = mc.world;
+        livingCacheTick = tick;
+        List<net.minecraft.entity.LivingEntity> living = new ArrayList<>();
+        for (var entity : mc.world.getEntities()) {
+            if (entity instanceof net.minecraft.entity.LivingEntity target && target != self && target.isAlive()
+                    && target.squaredDistanceTo(self) <= 48.0 * 48.0) living.add(target);
+        }
+        cachedLivingTargets = List.copyOf(living);
+    }
+
+    private static void refreshDroppedItemCache(MinecraftClient mc, net.minecraft.entity.player.PlayerEntity self) {
+        long tick = mc.world.getTime();
+        if (itemCacheWorld == mc.world && itemCacheTick == tick && itemCachePlayer == self) return;
+        itemCacheWorld = mc.world;
+        itemCacheTick = tick;
+        itemCachePlayer = self;
+        double itemRange = 16.0 + Config.VAL[72] * 64.0;
+        var area = self.getBoundingBox().expand(itemRange);
+        cachedDroppedItems = List.copyOf(mc.world.getEntitiesByClass(ItemEntity.class, area, ItemEntity::isAlive));
+    }
+
     private static void drawPlayerOverlays(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e,
                                            net.minecraft.entity.player.PlayerEntity self) {
         double range = 16.0 + Config.VAL[72] * 64.0;
@@ -264,10 +323,9 @@ public final class WorldVisuals {
 
     private static void drawDroppedItems(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e,
                                          net.minecraft.entity.player.PlayerEntity self) {
-        double range = 16.0 + Config.VAL[72] * 64.0;
-        var area = self.getBoundingBox().expand(range);
+        refreshDroppedItemCache(mc, self);
         int count = 0, maxItems = PerformanceOptimizer.entityBudget(40);
-        for (ItemEntity item : mc.world.getEntitiesByClass(ItemEntity.class, area, ItemEntity::isAlive)) {
+        for (ItemEntity item : cachedDroppedItems) {
             if (count++ >= maxItems) break;
             double x = item.getX(), y = item.getY() + .12, z = item.getZ();
             double pulse = .22 + Math.sin(item.age * .12) * .035;
@@ -417,11 +475,10 @@ public final class WorldVisuals {
 
     /** Hitbox Customizer: only the corners of entity hitboxes. */
     private static void drawHitboxCorners(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e, net.minecraft.entity.Entity self, float pt) {
+        refreshLivingTargetCache(mc, mc.player);
         int col = withAlpha(Config.color(85), 235), n = 0;
         int maxEntities = PerformanceOptimizer.entityBudget(64);
-        for (var en : mc.world.getEntities()) {
-            if (!(en instanceof net.minecraft.entity.LivingEntity) || en == self || !en.isAlive()) continue;
-            if (en.squaredDistanceTo(self) > 48 * 48) continue;
+        for (var en : cachedLivingTargets) {
             if (++n > maxEntities) break;
             var b = en.getBoundingBox().offset(
                 net.minecraft.util.math.MathHelper.lerp(pt, en.prevX, en.getX()) - en.getX(),
@@ -501,43 +558,66 @@ public final class WorldVisuals {
         }
     }
 
-    /** Predictions: flight path and landing spot of thrown pearls plus the item you hold. */
+    /** Predictions: raycast once per game tick, draw cached paths on each render frame. */
     private static void drawPredictions(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e) {
-        int col = Config.color(83), n = 0;
-        int maxPearls = PerformanceOptimizer.entityBudget(8);
-        for (var en : mc.world.getEntities()) {
-            if (!(en instanceof net.minecraft.entity.projectile.thrown.EnderPearlEntity)) continue;
-            if (++n > maxPearls) break;
-            trajectory(mc, out, e, en, en.getPos(), en.getVelocity(), col);
-        }
-        var p = mc.player;
-        var held = p.getMainHandStack();
-        if (held.isOf(net.minecraft.item.Items.ENDER_PEARL) || held.isOf(net.minecraft.item.Items.SNOWBALL) || held.isOf(net.minecraft.item.Items.EGG)) {
-            var dir = net.minecraft.util.math.Vec3d.fromPolar(p.getPitch(), p.getYaw()).normalize();
-            var pv = p.getVelocity();
-            trajectory(mc, out, e, p, p.getEyePos().subtract(0, .1, 0),
-                dir.multiply(1.5).add(pv.x, p.isOnGround() ? 0 : pv.y, pv.z), col);
+        long tick = mc.world.getTime();
+        if (predictionWorld != mc.world || predictionTick != tick) rebuildPredictionPaths(mc, tick);
+        int col = Config.color(83);
+        for (PredictionPath path : predictionPaths) {
+            List<Vec3d> points = path.points;
+            for (int i = 1; i < points.size(); i++) {
+                Vec3d a = points.get(i - 1), b = points.get(i);
+                line(out, e, a.x, a.y, a.z, b.x, b.y, b.z, withAlpha(col, Math.max(18, 230 - i * 2)));
+            }
+            if (path.impact && !points.isEmpty()) {
+                Vec3d hit = points.get(points.size() - 1);
+                circle(out, e, hit.x, hit.y + .02, hit.z, .4, 20, col, 220, 0);
+                drawWireBox(out, e, new net.minecraft.util.math.Box(hit.x - .25, hit.y, hit.z - .25,
+                    hit.x + .25, hit.y + .5, hit.z + .25), col, 200);
+            }
         }
     }
 
-    private static void trajectory(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e, net.minecraft.entity.Entity src,
-                                   net.minecraft.util.math.Vec3d start, net.minecraft.util.math.Vec3d vel, int col) {
-        var pos = start; var v = vel;
-        for (int i = 0; i < 120; i++) {
-            var next = pos.add(v);
-            var hit = mc.world.raycast(new net.minecraft.world.RaycastContext(pos, next,
-                net.minecraft.world.RaycastContext.ShapeType.COLLIDER, net.minecraft.world.RaycastContext.FluidHandling.NONE, src));
-            boolean end = hit.getType() != net.minecraft.util.hit.HitResult.Type.MISS;
-            var np = end ? hit.getPos() : next;
-            line(out, e, pos.x, pos.y, pos.z, np.x, np.y, np.z, withAlpha(col, 230 - i * 2));
-            if (end) {
-                circle(out, e, np.x, np.y + .02, np.z, .4, 20, col, 220, 0);
-                drawWireBox(out, e, new net.minecraft.util.math.Box(np.x - .25, np.y, np.z - .25, np.x + .25, np.y + .5, np.z + .25), col, 200);
-                break;
-            }
-            pos = next; v = v.multiply(.99).add(0, -.03, 0);
-            if (pos.y < mc.world.getBottomY() - 10) break;
+    private static void rebuildPredictionPaths(MinecraftClient mc, long tick) {
+        predictionWorld = mc.world;
+        predictionTick = tick;
+        List<PredictionPath> rebuilt = new ArrayList<>();
+        int count = 0, maxPearls = PerformanceOptimizer.entityBudget(8);
+        for (var entity : mc.world.getEntities()) {
+            if (!(entity instanceof net.minecraft.entity.projectile.thrown.EnderPearlEntity)) continue;
+            if (++count > maxPearls) break;
+            rebuilt.add(calculateTrajectory(mc, entity, entity.getPos(), entity.getVelocity()));
         }
+        var player = mc.player;
+        var held = player.getMainHandStack();
+        if (held.isOf(net.minecraft.item.Items.ENDER_PEARL) || held.isOf(net.minecraft.item.Items.SNOWBALL)
+                || held.isOf(net.minecraft.item.Items.EGG)) {
+            Vec3d direction = Vec3d.fromPolar(player.getPitch(), player.getYaw()).normalize();
+            Vec3d velocity = player.getVelocity();
+            rebuilt.add(calculateTrajectory(mc, player, player.getEyePos().subtract(0, .1, 0),
+                direction.multiply(1.5).add(velocity.x, player.isOnGround() ? 0 : velocity.y, velocity.z)));
+        }
+        predictionPaths = List.copyOf(rebuilt);
+    }
+
+    private static PredictionPath calculateTrajectory(MinecraftClient mc, net.minecraft.entity.Entity source,
+                                                       Vec3d start, Vec3d velocity) {
+        List<Vec3d> points = new ArrayList<>();
+        Vec3d pos = start, vel = velocity;
+        points.add(pos);
+        int steps = PerformanceOptimizer.predictionSteps(120);
+        for (int i = 0; i < steps; i++) {
+            Vec3d next = pos.add(vel);
+            var hit = mc.world.raycast(new net.minecraft.world.RaycastContext(pos, next,
+                net.minecraft.world.RaycastContext.ShapeType.COLLIDER,
+                net.minecraft.world.RaycastContext.FluidHandling.NONE, source));
+            boolean impact = hit.getType() != net.minecraft.util.hit.HitResult.Type.MISS;
+            pos = impact ? hit.getPos() : next;
+            points.add(pos);
+            if (impact || pos.y < mc.world.getBottomY() - 10) return new PredictionPath(points, impact);
+            vel = vel.multiply(.99).add(0, -.03, 0);
+        }
+        return new PredictionPath(points, false);
     }
 
     private static void drawHitBubbles(VertexConsumer out, MatrixStack.Entry e, int segments) {

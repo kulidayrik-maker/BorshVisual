@@ -42,6 +42,7 @@ public class TargetHud {
     private static int col(float a, int rgb) { return (Math.max(4, Math.min(255, (int) (a * 255))) << 24) | (rgb & 0xFFFFFF); }
 
     public static void render(DrawContext c) {
+        if (!PerformanceOptimizer.allowExtraHud()) return;
         var mc = MinecraftClient.getInstance();
         boolean show = mc.player != null && mc.world != null && !mc.options.hudHidden && mc.currentScreen == null;
         PlayerEntity target = show ? pick(mc, 24) : null;

@@ -42,6 +42,7 @@ public final class Cosmetics {
         save();
     }
     public static void tick(MinecraftClient mc) {
+        if (!PerformanceOptimizer.allowBorshParticles()) return;
         if (mc.player == null || mc.world == null || mc.player.age % (Config.ON[34] ? 4 : 2) != 0) return;
         // Aura particles are part of the same single wearable slot. Do not layer them
         // over a selected 3D model, pet, or legacy cosmetic effect.

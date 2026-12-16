@@ -244,7 +244,10 @@ public class MenuScreen extends Screen {
 
             Config.ON[id] = !Config.ON[id];
             if (id == 33) KillEffects.setEnabled(Config.ON[id]);
-            if (id == 109) PerformanceOptimizer.resetAdaptiveQuality();
+            if (id == 109) {
+                PerformanceOptimizer.resetAdaptiveQuality();
+                PerformanceOptimizer.syncGameOptions(client);
+            }
             if (id == 110) WeatherSystem.setEnabled(Config.ON[id]);
             Config.save();
             Hud.notify(Config.NAMES[id] + (Config.ON[id] ? " включено" : " выключено"));

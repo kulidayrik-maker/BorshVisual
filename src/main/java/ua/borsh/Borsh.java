@@ -85,14 +85,14 @@ public class Borsh implements ClientModInitializer {
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(WorldVisuals::render);
 
         AttackEntityCallback.EVENT.register((player, world, hand, e, hit) -> {
-            if (world.isClient && Config.ON[31]) Hud.hitMarker();
-            if (world.isClient && Config.ON[92]) Hud.registerHit(e);
-            if (world.isClient && Config.ON[96]) WorldVisuals.spawnHitBubble(e);
+            if (world.isClient && PerformanceOptimizer.allowDecorativeEffects() && Config.ON[31]) Hud.hitMarker();
+            if (world.isClient && PerformanceOptimizer.allowDecorativeEffects() && Config.ON[92]) Hud.registerHit(e);
+            if (world.isClient && PerformanceOptimizer.allowDecorativeEffects() && Config.ON[96]) WorldVisuals.spawnHitBubble(e);
             if (world.isClient && Config.ON[103] && e instanceof net.minecraft.entity.player.PlayerEntity target
                     && Friends.has(target.getName().getString())) return ActionResult.FAIL;
-            if (world.isClient && Config.ON[46] && player.fallDistance > 0.1f && !player.isOnGround()) particleBurst(world, e.getX(), e.getY()+e.getHeight()*.5, e.getZ(), net.minecraft.particle.ParticleTypes.CRIT, 12);
-            if (world.isClient && Config.ON[57]) particleBurst(world, e.getX(), e.getY()+e.getHeight()*.5, e.getZ(), net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK, 18);
-            if (world.isClient && Config.ON[5]) for (int i = 0; i < (Config.ON[34] ? 2 : 5) + (int) (Config.VAL[5] * (Config.ON[34] ? 8 : 45)); i++) {
+            if (world.isClient && PerformanceOptimizer.allowBorshParticles() && Config.ON[46] && player.fallDistance > 0.1f && !player.isOnGround()) particleBurst(world, e.getX(), e.getY()+e.getHeight()*.5, e.getZ(), net.minecraft.particle.ParticleTypes.CRIT, 12);
+            if (world.isClient && PerformanceOptimizer.allowBorshParticles() && Config.ON[57]) particleBurst(world, e.getX(), e.getY()+e.getHeight()*.5, e.getZ(), net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK, 18);
+            if (world.isClient && PerformanceOptimizer.allowBorshParticles() && Config.ON[5]) for (int i = 0; i < (Config.ON[34] ? 2 : 5) + (int) (Config.VAL[5] * (Config.ON[34] ? 8 : 45)); i++) {
                 world.addParticle(new DustParticleEffect(i % 3 == 0 ? 0x5FBF4A : Config.color(5), 1f),
                     e.getX() + rnd(), e.getY() + e.getHeight() / 2 + rnd(), e.getZ() + rnd(), 0, 0, 0);
             }
@@ -104,6 +104,7 @@ public class Borsh implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            PerformanceOptimizer.syncGameOptions(mc);
             DiscordPresence.tick(mc);
             ModelCosmetics.tick(mc);
             if (++wearableConfigPoll >= 10) {
@@ -136,7 +137,7 @@ public class Borsh implements ClientModInitializer {
                     KillEffects.preview(mc);
                 }
             } catch (java.io.IOException ignored) {}
-            KillEffects.tick(mc);
+            if (PerformanceOptimizer.allowDecorativeEffects()) KillEffects.tick(mc);
             Cosmetics.tick(mc);
             while (emote.wasPressed()) mc.setScreen(new EmoteScreen());
             while (wheel.wasPressed()) if (mc.currentScreen == null) mc.setScreen(new EmoteWheelScreen());
@@ -152,10 +153,10 @@ public class Borsh implements ClientModInitializer {
             if (lastHealth < 0) lastHealth = p.getHealth();
             if (p.getHealth() < lastHealth - 0.01f) {
                 if (Config.ON[32]) Hud.damageFlash();
-                if (Config.ON[47]) particleBurst(mc.world, p.getX(), p.getY()+p.getHeight()*.55, p.getZ(), net.minecraft.particle.ParticleTypes.DAMAGE_INDICATOR, 10);
+                if (PerformanceOptimizer.allowBorshParticles() && Config.ON[47]) particleBurst(mc.world, p.getX(), p.getY()+p.getHeight()*.55, p.getZ(), net.minecraft.particle.ParticleTypes.DAMAGE_INDICATOR, 10);
             }
             lastHealth = p.getHealth();
-            if (mc.targetedEntity instanceof net.minecraft.entity.LivingEntity living) {
+            if (PerformanceOptimizer.allowDecorativeEffects() && mc.targetedEntity instanceof net.minecraft.entity.LivingEntity living) {
                 if (lastTrackedTarget == living && !living.isAlive()) {
                     KillEffects.trigger(living.getPos().add(0, living.getHeight() * 0.45, 0));
                     lastTrackedTarget = null;
@@ -166,38 +167,41 @@ public class Borsh implements ClientModInitializer {
             if (Config.ON[28] && cur == null)
                 p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(nv, -1, 0, false, false, false));
             else if (!Config.ON[28] && cur != null && cur.isInfinite() && !cur.shouldShowIcon()) p.removeStatusEffect(nv);
-            if (Config.ON[27] && !Config.ON[34] && p.age % 8 == 0) leaves(mc);
             boolean moved = p.getX() != p.prevX || p.getZ() != p.prevZ;
-            if (Config.ON[6] && moved && (!Config.ON[34] || p.age % 3 == 0)) dust(mc, p.getX(), p.getY() + 0.1, p.getZ(), 0.4f + Config.VAL[6] * 1.6f, Config.color(6));
             boolean jumped = wasGround && !p.isOnGround() && p.getVelocity().y > 0;
             boolean landed = wasAirborne && p.isOnGround();
-            // Jump and landing effects are 3D line geometry, not world particles.
-            if (jumped && Config.ON[7]) WorldVisuals.spawnWave(p.getX(), p.getY() + .045, p.getZ(), Config.color(7), 1, 0);
-            if (jumped && Config.ON[39]) WorldVisuals.spawnWave(p.getX(), p.getY() + .055, p.getZ(), Config.color(39), 2, 0);
-            if (landed && Config.ON[40]) WorldVisuals.spawnWave(p.getX(), p.getY() + .045, p.getZ(), Config.color(40), 2, 0);
-            if (jumped && Config.ON[81]) WorldVisuals.spawnBlockWave(p.getX(), p.getY() + .02, p.getZ(), Config.color(81));
-            if (landed && Config.ON[81]) WorldVisuals.spawnBlockWave(p.getX(), p.getY() + .02, p.getZ(), Config.color(81));
-            if (jumped && Config.ON[55]) WorldVisuals.spawnWave(p.getX(), p.getY() + .065, p.getZ(), Config.color(55), 1, 120);
-            if (Config.ON[42] && moved && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME,0,.025,0);
-            if (Config.ON[43] && p.isSprinting() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.CLOUD,0,.01,0);
-            if (Config.ON[44] && moved && p.age%7==0) ring(mc,p.getY()+.04,.28,14,Config.color(44));
-            if (Config.ON[48] && p.getHealth() <= 8 && p.age%8==0) particle(mc,p,net.minecraft.particle.ParticleTypes.HEART,0,.04,0);
-            if (Config.ON[49] && p.age%3==0) particle(mc,p,net.minecraft.particle.ParticleTypes.PORTAL,0,.025,0);
-            if (Config.ON[50] && p.age%5==0) particle(mc,p,net.minecraft.particle.ParticleTypes.END_ROD,0,.035,0);
-            if (Config.ON[51] && p.age%5==0) particle(mc,p,net.minecraft.particle.ParticleTypes.ASH,0,-.015,0);
-            if (Config.ON[52] && p.isSubmergedInWater() && p.age%3==0) particle(mc,p,net.minecraft.particle.ParticleTypes.BUBBLE,0,.04,0);
-            if (Config.ON[53] && p.isGliding() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.FIREWORK,0,0,0);
-            if (Config.ON[54] && moved && p.age%2==0) dust(mc,p.getX(),p.getY()+.12,p.getZ(),.7f,Config.COLORS[(p.age/3)%Config.COLORS.length]);
-            if (Config.ON[56] && moved && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.GLOW,0,.02,0);
-            if (Config.ON[45] && p.isOnGround() && moved && ++footstepClock%5==0) ring(mc,p.getY()+.035,.25,12,Config.color(45));
+            if (PerformanceOptimizer.allowDecorativeEffects()) {
+                if (Config.ON[27] && !Config.ON[34] && p.age % 8 == 0) leaves(mc);
+                if (Config.ON[6] && moved && (!Config.ON[34] || p.age % 3 == 0)) dust(mc, p.getX(), p.getY() + 0.1, p.getZ(), 0.4f + Config.VAL[6] * 1.6f, Config.color(6));
+                if (jumped && Config.ON[7]) WorldVisuals.spawnWave(p.getX(), p.getY() + .045, p.getZ(), Config.color(7), 1, 0);
+                if (jumped && Config.ON[39]) WorldVisuals.spawnWave(p.getX(), p.getY() + .055, p.getZ(), Config.color(39), 2, 0);
+                if (landed && Config.ON[40]) WorldVisuals.spawnWave(p.getX(), p.getY() + .045, p.getZ(), Config.color(40), 2, 0);
+                if (jumped && Config.ON[81]) WorldVisuals.spawnBlockWave(p.getX(), p.getY() + .02, p.getZ(), Config.color(81));
+                if (landed && Config.ON[81]) WorldVisuals.spawnBlockWave(p.getX(), p.getY() + .02, p.getZ(), Config.color(81));
+                if (jumped && Config.ON[55]) WorldVisuals.spawnWave(p.getX(), p.getY() + .065, p.getZ(), Config.color(55), 1, 120);
+                if (PerformanceOptimizer.allowBorshParticles()) {
+                    if (Config.ON[42] && moved && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME,0,.025,0);
+                    if (Config.ON[43] && p.isSprinting() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.CLOUD,0,.01,0);
+                    if (Config.ON[48] && p.getHealth() <= 8 && p.age%8==0) particle(mc,p,net.minecraft.particle.ParticleTypes.HEART,0,.04,0);
+                    if (Config.ON[49] && p.age%3==0) particle(mc,p,net.minecraft.particle.ParticleTypes.PORTAL,0,.025,0);
+                    if (Config.ON[50] && p.age%5==0) particle(mc,p,net.minecraft.particle.ParticleTypes.END_ROD,0,.035,0);
+                    if (Config.ON[51] && p.age%5==0) particle(mc,p,net.minecraft.particle.ParticleTypes.ASH,0,-.015,0);
+                    if (Config.ON[52] && p.isSubmergedInWater() && p.age%3==0) particle(mc,p,net.minecraft.particle.ParticleTypes.BUBBLE,0,.04,0);
+                    if (Config.ON[53] && p.isGliding() && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.FIREWORK,0,0,0);
+                    if (Config.ON[56] && moved && p.age%2==0) particle(mc,p,net.minecraft.particle.ParticleTypes.GLOW,0,.02,0);
+                    if (Config.ON[13] && !Config.ON[34] && p.age % 2 == 0) for (int i = 0; i < 1 + (int) (Config.VAL[13] * 7); i++)
+                        mc.world.addParticle(net.minecraft.particle.ParticleTypes.SNOWFLAKE,
+                            p.getX() + rnd() * 24, p.getY() + 3 + Math.random() * 6, p.getZ() + rnd() * 24,
+                            rnd() * 0.03, -0.05, rnd() * 0.03);
+                    if (Config.ON[14] && Math.random() < Config.VAL[14] * (Config.ON[34] ? 0.12 : 0.5))
+                        mc.world.addParticle(net.minecraft.particle.ParticleTypes.END_ROD,
+                            p.getX() + rnd() * 18, p.getY() + Math.random() * 3, p.getZ() + rnd() * 18, 0, 0.01, 0);
+                }
+                if (Config.ON[44] && moved && p.age%7==0) ring(mc,p.getY()+.04,.28,14,Config.color(44));
+                if (Config.ON[45] && p.isOnGround() && moved && ++footstepClock%5==0) ring(mc,p.getY()+.035,.25,12,Config.color(45));
+                if (Config.ON[54] && moved && p.age%2==0) dust(mc,p.getX(),p.getY()+.12,p.getZ(),.7f,Config.COLORS[(p.age/3)%Config.COLORS.length]);
+            }
             wasAirborne = !p.isOnGround();
-            if (Config.ON[13] && !Config.ON[34] && p.age % 2 == 0) for (int i = 0; i < 1 + (int) (Config.VAL[13] * 7); i++)
-                mc.world.addParticle(net.minecraft.particle.ParticleTypes.SNOWFLAKE,
-                    p.getX() + rnd() * 24, p.getY() + 3 + Math.random() * 6, p.getZ() + rnd() * 24,
-                    rnd() * 0.03, -0.05, rnd() * 0.03);
-            if (Config.ON[14] && Math.random() < Config.VAL[14] * (Config.ON[34] ? 0.12 : 0.5))
-                mc.world.addParticle(net.minecraft.particle.ParticleTypes.END_ROD,
-                    p.getX() + rnd() * 18, p.getY() + Math.random() * 3, p.getZ() + rnd() * 18, 0, 0.01, 0);
             wasGround = p.isOnGround();
         });
     }
