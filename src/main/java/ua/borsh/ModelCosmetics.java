@@ -43,6 +43,10 @@ public final class ModelCosmetics {
     // produce same-size files inside one filesystem timestamp tick.
     private static String lastContent;
     private static long lastPoll;
+    // Reserve the imported slot as soon as the launcher selection file exists.
+    // This prevents legacy wings/pets from flashing underneath the model while
+    // its texture is being decoded during the first client ticks.
+    private static volatile boolean selectionRequested = Files.isRegularFile(FILE);
     private static JsonObject selected;
     private static NativeImageBackedTexture texture;
     private static Map<String, AnimationTrack> animations = Map.of();
@@ -80,14 +84,17 @@ public final class ModelCosmetics {
     }
     private ModelCosmetics() {}
 
-    /** True only after a 3D item has loaded successfully; broken/stale files do not occupy the wearable slot. */
-    public static boolean isEquipped() { return selected != null; }
+    /**
+     * True while a valid launcher selection is loading or already rendered.
+     * The pending state reserves the slot immediately, so no old static/procedural
+     * wearable can overlap the animated imported model during its load window.
+     */
+    public static boolean isEquipped() { return selected != null || selectionRequested; }
 
     public static void tick(MinecraftClient mc) {
         if (mc == null) return;
-        // 5 ticks = 4 checks per second. Selection changes become visible quickly
-        // without polling the JSON file on every render frame.
-        if (++lastPoll % 5 != 0) return;
+        // Load immediately on the first client tick; afterwards poll every 5 ticks.
+        if (lastPoll++ % 5 != 0) return;
         reloadIfChanged(mc);
     }
 
@@ -95,12 +102,20 @@ public final class ModelCosmetics {
         String raw = null;
         try {
             if (!Files.exists(FILE)) {
-                if (selected != null || texture != null || lastContent != null) clear(mc);
+                if (selected != null || texture != null || lastContent != null || selectionRequested) clear(mc);
+                selectionRequested = false;
                 lastContent = null;
                 return;
             }
             raw = Files.readString(FILE, StandardCharsets.UTF_8);
             if (raw.equals(lastContent)) return;
+
+            // Selection A -> B is a replacement, never an additional wearable.
+            // Drop the previous model and animation state before decoding the new
+            // texture so a failed/slow replacement cannot leave A visible beneath B.
+            selectionRequested = true;
+            clearActiveModel(mc);
+            selectionRequested = true;
 
             JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
             JsonObject modelJson = root.has("model_json") && root.get("model_json").isJsonObject()
@@ -110,6 +125,7 @@ public final class ModelCosmetics {
                 lastContent = raw;
                 return;
             }
+            selectionRequested = true;
 
             byte[] imageBytes = Base64.getDecoder().decode(modelJson.get("texture").getAsString());
             NativeImage image;
@@ -138,6 +154,7 @@ public final class ModelCosmetics {
         } catch (Exception e) {
             // Never keep rendering the previous model after a failed replacement.
             clear(mc);
+            selectionRequested = false;
             lastContent = raw;
             String message = e.getClass().getSimpleName() + ": " + e.getMessage();
             if (!message.equals(lastError)) {
@@ -147,11 +164,16 @@ public final class ModelCosmetics {
         }
     }
 
-    private static void clear(MinecraftClient mc) {
+    private static void clearActiveModel(MinecraftClient mc) {
         selected = null;
         animations = Map.of();
         try { mc.getTextureManager().destroyTexture(TEXTURE_ID); } catch (Exception ignored) {}
         texture = null;
+    }
+
+    private static void clear(MinecraftClient mc) {
+        clearActiveModel(mc);
+        selectionRequested = false;
     }
 
     public static void render(MinecraftClient mc, MatrixStack matrices, VertexConsumerProvider consumers,
@@ -160,6 +182,9 @@ public final class ModelCosmetics {
         boolean matricesPushed = false;
         try {
             JsonObject modelJson = selected.getAsJsonObject("model_json");
+            // The renderer owns one authoritative document. Refuse malformed roots
+            // instead of falling back to a previously selected model.
+            if (modelJson == null || !modelJson.has("model") || !modelJson.has("texture")) return;
             JsonObject model = modelJson.getAsJsonObject("model");
             JsonArray geometries = model.getAsJsonArray("minecraft:geometry");
             if (geometries == null || geometries.isEmpty()) return;
@@ -184,6 +209,12 @@ public final class ModelCosmetics {
             float x = getFloat(modelJson, "x", 0);
             float y = getFloat(modelJson, "y", 0);
             float z = getFloat(modelJson, "z", 0);
+            boolean wingMounted = "wings".equalsIgnoreCase(getString(selected, "type", ""));
+            // Catalogue Y values were authored for the launcher stage, not the
+            // player's body pivot. Several wings carry -0.65..-1.30 offsets; using
+            // those values in world space drops the wearable to the legs. Wings
+            // share the upper-back anchor and retain only their authored X/Z offsets.
+            if (wingMounted) y = 0.0f;
             float scale = clamp(getFloat(modelJson, "scale", 1), 0.1f, 3.0f);
             float yaw = getFloat(modelJson, "yaw", 0);
             float pitch = getFloat(modelJson, "pitch", 0);
@@ -195,11 +226,15 @@ public final class ModelCosmetics {
 
             matrices.push();
             matricesPushed = true;
-            matrices.translate(player.getX(), player.getY(), player.getZ());
-            // Keep the in-game orientation as authored: the Death pet already faces
-            // correctly in Minecraft. Its 180-degree correction belongs only to the
-            // standalone launcher preview (launcher/web-src/viewer.src.js + viewer.js).
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - player.getBodyYaw()));
+            float tickDelta = mc.getRenderTickCounter().getTickDelta(true);
+            var renderPos = player.getLerpedPos(tickDelta);
+            matrices.translate(renderPos.x, renderPos.y, renderPos.z);
+            // Use the interpolated entity yaw, not the camera/world axes. Body yaw
+            // can remain stale while the local player turns in third person; using
+            // the interpolated facing keeps every wing rig attached to the player's
+            // back during stationary turns as well as movement.
+            float facingYaw = player.getYaw(tickDelta);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - facingYaw));
             // Pulse ModelPosition pos=1 attaches to PlayerEntityModel.body. In the
             // vanilla player renderer the model/body pivot is at entityY + 1.5 blocks.
             // This is a world-space renderer, so reproduce that pivot explicitly; the
@@ -208,8 +243,12 @@ public final class ModelCosmetics {
             // Fluger wings have geometry authored high above their own root pivot.
             // Keep this one back-mounted model lower on the spine instead of using
             // the generic body pivot that made the whole wing rig float over the head.
-            float mountY = headMounted ? 1.5f : (flugerWings ? 0.85f : (position == 1 ? 1.5f : 0.75f));
+            float mountY = headMounted ? 1.5f : (wingMounted ? 1.48f : (flugerWings ? 0.85f : (position == 1 ? 1.5f : 0.75f)));
             matrices.translate(0, mountY, 0);
+            // Positive local Z becomes the back side after the entity-facing
+            // rotation above. A small common offset seats wing roots against the
+            // torso; per-model Z offsets remain available for individual geometry.
+            if (wingMounted) matrices.translate(0, 0, 0.10f);
             if (deathPet) {
                 // A gentle companion hover remains visible even if a future catalogue
                 // revision omits its Bedrock animation payload.
@@ -220,7 +259,7 @@ public final class ModelCosmetics {
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(player.getHeadYaw() - player.getBodyYaw()));
                 matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(player.getPitch()));
             }
-            matrices.translate(x, y + (headMounted ? 0f : -0.3f), z);
+            matrices.translate(x, y + (headMounted || wingMounted ? 0f : -0.3f), z);
             // Match Pulse's original transform order: roll(Z) -> yaw(Y) -> pitch(X).
             matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(roll));
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));

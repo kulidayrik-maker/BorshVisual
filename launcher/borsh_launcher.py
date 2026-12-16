@@ -9,8 +9,8 @@ from pathlib import Path
 import minecraft_launcher_lib as mll
 from minecraft_launcher_lib import mod_loader, runtime
 
-APP_VERSION = "3.1.16-v25.4.8"
-MOD_BUILD_VERSION = "1.8.23-v25.4.8"  # Fabric mod build shipped with this launcher
+APP_VERSION = "3.1.19-v25.6"
+MOD_BUILD_VERSION = "1.8.26-v25.6"  # Fabric mod build shipped with this launcher
 MC = "1.21.4"
 LOADER = "0.16.10"
 FABRIC_API = "0.119.2+1.21.4"
@@ -96,6 +96,80 @@ def mod_jar_metadata(path: Path):
         return {"id": data.get("id"), "version": str(data.get("version", "unknown"))}
     except (OSError, KeyError, ValueError, zipfile.BadZipFile, UnicodeDecodeError):
         return None
+
+
+
+def jar_has_conflicting_wearable_renderer(path: Path) -> bool:
+    """Detect old Borsh builds and standalone Pulse Cosmetics renderers.
+
+    Both can draw the same imported wearable at once. We identify the renderer
+    by class signatures, not just fabric.mod.json IDs, because old builds can
+    use a renamed mod id.
+    """
+    markers = {
+        # Borsh renderer from old/renamed BorshVisual builds.
+        "ua/borsh/ModelCosmetics.class",
+        "ua/borsh/WorldVisuals.class",
+        # Pulse free build that owns the same Pulse cosmetic model pipeline.
+        "ru/pulse/cosmetic/render/CosmeticFeatureRenderer.class",
+        "ru/pulse/cosmetic/geckolib/GeckolibCosmeticRenderer.class",
+        "ru/pulse/cosmetic/CosmeticTextureManager.class",
+    }
+    try:
+        with zipfile.ZipFile(path, "r") as archive:
+            names = set(archive.namelist())
+        return bool(markers.intersection(names))
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+def quarantine_conflicting_wearable_renderers(mods_dir: Path, backup_dir: Path, keep: Path | None = None,
+                                                release_tag: str = "v25.6") -> list[str]:
+    """Move competing cosmetic renderers out of the active game mods directory.
+
+    This is also called when the user changes a wearable while Minecraft is open.
+    Moving a loaded JAR cannot unload its classes from the current JVM, so callers
+    must tell the user to restart Minecraft when this returns any paths.
+    """
+    moved: list[str] = []
+    if not mods_dir.exists():
+        return moved
+    # Fabric's active gameDirectory is the launcher instance; inspect all JARs
+    # below its mods folder so nested mod collections cannot evade the check.
+    for old_jar in sorted(mods_dir.rglob("*.jar")):
+        if keep is not None and old_jar.resolve() == keep.resolve():
+            continue
+        same_mod_id = bool(mod_jar_metadata(old_jar))
+        has_old_renderer = jar_has_conflicting_wearable_renderer(old_jar)
+        if not (same_mod_id or has_old_renderer):
+            continue
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        relative = old_jar.relative_to(mods_dir)
+        safe_name = "__".join(relative.parts)
+        backup = backup_dir / (safe_name + f".{release_tag}")
+        suffix = 1
+        while backup.exists():
+            backup = backup_dir / (safe_name + f".{release_tag}-{suffix}")
+            suffix += 1
+        shutil.move(str(old_jar), str(backup))
+        moved.append(str(relative))
+        log("quarantined duplicate wearable renderer", str(relative), "->", backup.name,
+            "same_mod_id=" + str(same_mod_id), "conflicting_renderer_signature=" + str(has_old_renderer))
+    return moved
+
+
+def write_wearable_selection(target: Path, payload: dict) -> None:
+    """Atomically replace the single active wearable document, never append selections."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Unique temporary name avoids two rapid UI requests sharing the same .tmp file.
+    tmp = target.with_name(target.name + "." + uuid.uuid4().hex + ".tmp")
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, target)
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def mod_file_hash(path: Path) -> str:
@@ -699,12 +773,18 @@ class Api:
         embedded_hash = mod_file_hash(jar) if jar else ""
         installed_hash = mod_file_hash(mod) if mod.exists() else ""
         extra_borsh_jars = []
+        extra_renderer_jars = []
         mods_dir = inst / "mods"
         if mods_dir.exists():
-            for candidate in mods_dir.glob("*.jar"):
-                if candidate != mod and mod_jar_metadata(candidate):
+            for candidate in mods_dir.rglob("*.jar"):
+                if candidate == mod:
+                    continue
+                if mod_jar_metadata(candidate):
                     extra_borsh_jars.append(candidate.name)
-        mod_matches = bool(jar and mod.exists() and embedded_hash == installed_hash and not extra_borsh_jars)
+                if jar_has_conflicting_wearable_renderer(candidate):
+                    extra_renderer_jars.append(candidate.name)
+        mod_matches = bool(jar and mod.exists() and embedded_hash == installed_hash
+                           and not extra_borsh_jars and not extra_renderer_jars)
         return {"installed": {
                     "mc": (mc / "versions" / MC / f"{MC}.json").exists() and (mc / "versions" / MC / f"{MC}.jar").exists(),
                     "fabric": (mc / "versions" / self._fabric_id() / f"{self._fabric_id()}.json").exists(),
@@ -715,6 +795,7 @@ class Api:
                 "installed_mod_version": installed_meta["version"] if installed_meta else "не установлен",
                 "mod_needs_update": bool(jar and not mod_matches),
                 "mod_duplicate_files": extra_borsh_jars,
+                "mod_renderer_duplicate_files": extra_renderer_jars,
                 "mod_sha256": embedded_hash[:12] if embedded_hash else ""}
 
     @staticmethod
@@ -1033,6 +1114,10 @@ class Api:
             cfg_dir = self._inst() / "config"
             cfg_dir.mkdir(parents=True, exist_ok=True)
             target = cfg_dir / "borshvisual-model-cosmetic.json"
+            mods_dir = self._inst() / "mods"
+            quarantined = quarantine_conflicting_wearable_renderers(
+                mods_dir, self._inst() / ".borsh-backups" / "old-mods",
+                keep=mods_dir / "borshvisual.jar", release_tag="v25.6")
             if cosmetic_id == 0:
                 self.cfg["model_cosmetic"] = 0
                 self.cfg["pet"] = 0
@@ -1047,7 +1132,8 @@ class Api:
                 if not self.cfg.save():
                     return {"ok": False, "error": "Не удалось сохранить снятие косметики."}
                 log("3D model cosmetic cleared")
-                return {"ok": True, "id": 0, "cleared": True}
+                return {"ok": True, "id": 0, "cleared": True,
+                        "quarantined_renderers": quarantined, "restart_required": bool(quarantined)}
 
             catalog_file = WEB / "assets" / "cosmetics" / "pulse-model-catalog.json"
             catalog = json.loads(catalog_file.read_text(encoding="utf-8"))
@@ -1056,9 +1142,7 @@ class Api:
                 return {"ok": False, "error": "3D-модель не найдена в каталоге лаунчера."}
             payload = {"id": cosmetic_id, "selection_nonce": uuid.uuid4().hex,
                        "type": item.get("type", ""), "name": item.get("name", ""), "model_json": item["model_json"]}
-            tmp = target.with_suffix(target.suffix + ".tmp")
-            tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            os.replace(tmp, target)
+            write_wearable_selection(target, payload)
 
             # The imported 3D item is the only equipped cosmetic. Clear legacy pet/effect
             # selections so they cannot stack into extra antlers, wings or floating pets.
@@ -1075,7 +1159,9 @@ class Api:
                 target.unlink(missing_ok=True)
                 return {"ok": False, "error": "Не удалось сохранить выбор косметики в лаунчере."}
             log("single 3D model cosmetic selected", cosmetic_id, item.get("name", ""))
-            return {"ok": True, "id": cosmetic_id, "name": item.get("name", ""), "path": str(target), "replaced_previous": True}
+            return {"ok": True, "id": cosmetic_id, "name": item.get("name", ""), "path": str(target),
+                    "replaced_previous": True, "quarantined_renderers": quarantined,
+                    "restart_required": bool(quarantined)}
         except Exception as e:
             log("3D model cosmetic selection failed", e)
             return {"ok": False, "error": str(e)}
@@ -1327,16 +1413,12 @@ class Api:
                 tmp.replace(api_jar)
             self._emit(state="progress", text="Моды", pct=92)
             dst = inst / "mods" / "borshvisual.jar"
-            # Back up and remove only older/renamed copies of this mod id from /mods.
-            backup_dir = inst / ".borsh-backups" / "old-mods"
-            for old_jar in (inst / "mods").glob("*.jar"):
-                if old_jar != dst and mod_jar_metadata(old_jar):
-                    backup_dir.mkdir(parents=True, exist_ok=True)
-                    backup = backup_dir / (old_jar.name + ".pre-v23.4")
-                    if not backup.exists():
-                        shutil.move(str(old_jar), str(backup))
-                    else:
-                        old_jar.unlink(missing_ok=True)
+            # One renderer owns the wearable slot. Quarantine competing Pulse/old-Borsh
+            # JARs before the new JVM starts; this also runs during live item selection,
+            # but a running JVM needs a restart to unload already-defined renderer classes.
+            quarantine_conflicting_wearable_renderers(
+                inst / "mods", inst / ".borsh-backups" / "old-mods",
+                keep=dst, release_tag="pre-v25.6")
             if not dst.exists() or mod_file_hash(dst) != mod_file_hash(jar):
                 tmp = dst.with_name(dst.name + ".part")
                 shutil.copyfile(jar, tmp)

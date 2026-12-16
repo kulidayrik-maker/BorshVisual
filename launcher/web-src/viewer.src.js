@@ -9,7 +9,7 @@ const ANIMS = {
 };
 let wingRig=null, wingIdx=-1, viewer=null, petGroup=null, petDef=null, petBorn=0, anchor={x:14,y:22,z:0};
 const geoms=new Map(), mats=new Map(), VOX=1.1;
-let activeModel=null, activeModelRig=null, activeModelBorn=0, lastModelFrame=0, previewAnimMode="idle";
+let activeModel=null, activeModelRig=null, activeModelBorn=0, lastModelFrame=0, previewAnimMode="idle", activeModelGeneration=0;
 function mat(color){if(!mats.has(color))mats.set(color,new THREE.MeshLambertMaterial({color,emissive:new THREE.Color(color).multiplyScalar(.45)}));return mats.get(color);}
 function buildPet(def){const g=new THREE.Group(),rows=def.grid,h=rows.length,w=Math.max(...rows.map(r=>r.length));if(!geoms.has("box"))geoms.set("box",new THREE.BoxGeometry(VOX*.98,VOX*.98,VOX*1.3));for(let y=0;y<h;y++)for(let x=0;x<rows[y].length;x++){const ch=rows[y][x];if(ch==="."||ch===" "||!def.pal[ch])continue;const m=new THREE.Mesh(geoms.get("box"),mat(def.pal[ch]));m.position.set((x-(w-1)/2)*VOX,((h-1)/2-y)*VOX,0);g.add(m);}return g;}
 function computeAnchor(){
@@ -143,11 +143,20 @@ function removeLegacyPet(){
   petGroup=null;petDef=null;
 }
 function disposeModelRig(){
-  if(!activeModelRig)return;
-  const {root,texture,material,pet}=activeModelRig;
-  if(root.parent)root.parent.remove(root);
-  root.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
-  if(material)material.dispose();if(texture)texture.dispose();activeModelRig=null;
+  // Increment first so any pending TextureLoader callback becomes stale.
+  activeModelGeneration++;
+  const roots=new Set();
+  if(activeModelRig?.root)roots.add(activeModelRig.root);
+  // Sweep every mount below the player wrapper. A stale preview root can survive
+  // a rapid A -> B -> C switch if a skin/body object was replaced meanwhile.
+  viewer?.playerWrapper?.traverse(o=>{if(o?.userData?.bvImportedCosmeticRig===true||o?.userData?.borshWearableRoot===true)roots.add(o);});
+  for(const root of roots){
+    if(root.parent)root.parent.remove(root);
+    root.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
+  }
+  if(activeModelRig?.material)activeModelRig.material.dispose();
+  if(activeModelRig?.texture)activeModelRig.texture.dispose();
+  activeModelRig=null;
 }
 function previewFitScale(_root,_type,authoredScale){
   // Pulse catalog scales are authored per model. Never auto-fit them to a generic
@@ -155,23 +164,32 @@ function previewFitScale(_root,_type,authoredScale){
   return authoredScale;
 }
 function setModelCosmetic(item){
-  activeModel=item||null;disposeModelRig();
+  const next=item||null;
+  // The catalog can request the same item from several UI refresh paths. Treat
+  // repeat requests as a no-op while the one active rig is still mounted.
+  if(next&&activeModel===next&&activeModelRig?.root?.parent)return;
+  activeModel=next;disposeModelRig();
+  const generation=activeModelGeneration;
   // Never layer the old pixel pet / legacy wing rig under an imported 3D model.
   removeLegacyWings();
   removeLegacyPet();
-  if(!viewer||!item||!item.model_json)return;
-  const requestedItem=item;
-  const mj=item.model_json,model=mj.model||{},geo=model["minecraft:geometry"]?.[0];if(!geo)return;
-  let texture=null,material=null;
+  if(!viewer||!next||!next.model_json)return;
+  const requestedItem=next;
+  const mj=next.model_json,model=mj.model||{},geo=model["minecraft:geometry"]?.[0];if(!geo)return;
+  let texture=null,material=null,root=null;
   try{
     if(mj.texture){
-      texture=new THREE.TextureLoader().load("data:image/png;base64,"+mj.texture,loaded=>{if(activeModel!==requestedItem)loaded.dispose();});
+      texture=new THREE.TextureLoader().load("data:image/png;base64,"+mj.texture,loaded=>{if(generation!==activeModelGeneration||activeModel!==requestedItem)loaded.dispose();});
       texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;texture.colorSpace=THREE.SRGBColorSpace;
       if(mj.textureAnimation?.frameCount>1){const count=Math.max(1,Number(mj.textureAnimation.frameCount)||1);texture.wrapT=THREE.RepeatWrapping;texture.repeat.y=1/count;texture.offset.y=1-1/count;}
     }
     material=new THREE.MeshBasicMaterial({map:texture||null,color:texture?0xffffff:0xff7777,transparent:true,alphaTest:.02,side:THREE.DoubleSide,depthWrite:true});
     const uvTextureHeight=Number(mj.textureAnimation?.frameHeight)||Number(geo.description?.texture_height)||64;
-    const root=buildBoneTree(geo,material,geo.description?.texture_width||64,uvTextureHeight);
+    root=buildBoneTree(geo,material,geo.description?.texture_width||64,uvTextureHeight);
+    root.userData.bvImportedCosmeticRig=true;
+    root.userData.borshWearableRoot=true;
+    root.userData.borshWearableId=Number(item.id)||0;
+    const parsedAnimations=parseBedrockAnimations(mj.animation,item.id);
     // The launcher preview is already in Three.js world coordinates. Pulse's
     // renderer applies a Z180 inside Minecraft's flipped model matrix; those two
     // flips cancel. Applying Z180 again here mirrored the item vertically.
@@ -214,11 +232,17 @@ function setModelCosmetic(item){
       Number(mj.y||0)*16+Number(mj.previewY||0)*16+bodyYOffset+flugerCorrection,
       Number(mj.z||0)*16*depthSign
     );
+    if(generation!==activeModelGeneration||activeModel!==requestedItem){
+      root.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
+      if(material)material.dispose();if(texture)texture.dispose();return;
+    }
     mount.add(root);
-    activeModelRig={root,texture,material,type:item.type,pet:item.type==="pet",depthSign,basePosition:root.position.clone(),baseYaw:root.rotation.y,textureAnimation:mj.textureAnimation||null,animations:parseBedrockAnimations(mj.animation,item.id)};
+    activeModelRig={root,texture,material,type:item.type,pet:item.type==="pet",depthSign,basePosition:root.position.clone(),baseYaw:root.rotation.y,textureAnimation:mj.textureAnimation||null,animations:parsedAnimations};
     activeModelBorn=performance.now();
   }catch(err){
     console.warn("Borsh 3D cosmetic preview failed",err);
+    if(root?.parent)root.parent.remove(root);
+    if(root)root.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});
     if(material)material.dispose();if(texture)texture.dispose();
     activeModelRig=null;
   }
@@ -344,7 +368,7 @@ const API={
     wingIdx=Number(idx);viewer.zoom=.6;wingRig=createWings(wingIdx);viewer.playerObject.skin.body.add(wingRig);
   },
   setModelCosmetic,clearModelCosmetic(){setModelCosmetic(null);},
-  hasModelCosmetic(){return !!activeModel;},
+  hasModelCosmetic(){return !!activeModel&&!!activeModelRig?.root?.parent;},
   WING_STYLES:WING_STYLES.map(s=>s.name),model(){return viewer.playerObject.skin.modelType;},
   setAnim(name){lookOn=!name||name==="idle";previewAnimMode=(name==="walk"||name==="run")?"moving":"idle";viewer.animation=(ANIMS[name]||ANIMS.idle)();},setSpin(on){viewer.autoRotate=!!on;},resize(w,h){if(viewer)viewer.setSize(w,h);},
   _debug(){return{anchor,box:new THREE.Box3().setFromObject(viewer.playerWrapper),model:activeModel?.name||null};}

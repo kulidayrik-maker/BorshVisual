@@ -46,9 +46,9 @@ const mock = (() => {
   const st = { nick: "Borsh", pet: 0, cosmetic: 0, model_cosmetic: 0, kill_effect: "", ram: 4, playtime: 11 * 3600 + 57 * 60, friends: [], installed: { mc: false, fabric: false, fabricapi: false, mod: true } };
   const ok = v => new Promise(r => setTimeout(() => r(v), 60));
   return {
-    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "3.1.16-v25.4.8", skin: window.DEFAULT_SKIN, model: "auto-detect",
+    init: () => ok({ ...st, account_status:{required:false,authenticated:true,username:"Demo"}, version: "3.1.18-v25.6", skin: window.DEFAULT_SKIN, model: "auto-detect",
       mc_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft", inst_dir: "C:\\Users\\Player\\AppData\\Roaming\\.minecraft\\borsh", mc_found: true,
-      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.8.23-v25.4.8", installed_mod_version: "1.8.23-v25.4.8", mod_needs_update: false }),
+      mc_version: "1.21.4", fabric_version: "0.16.10", fabric_api: "0.119.2", mod_version: "1.8.25-v25.6", installed_mod_version: "1.8.25-v25.6", mod_needs_update: false }),
     status: () => ok({ installed: st.installed }),
     set_nick: n => ok(/^\w{3,16}$/.test(n) ? (st.nick = n, { ok: true, nick: n }) : { ok: false, error: "Ник: 3–16 символов, латиница, цифры и _" }),
     account_status: () => ok({required:true,authenticated:false,username:"",server_configured:false}),
@@ -211,7 +211,10 @@ function renderKillEffects() {
 function renderCards() {
   const i = S.installed, row = $("#cardRow");
   const modTitle = S.mod_version ? `Borsh Visual ${S.mod_version}` : "Borsh Visual";
-  const modState = !S.mod_found ? "В комплекте лаунчера мод не найден" : S.mod_needs_update ? `Обновится при запуске · сейчас ${S.installed_mod_version || "не установлен"}` : `Установлено · SHA ${S.mod_sha256 || "OK"}`;
+  const rendererConflicts = Array.isArray(S.mod_renderer_duplicate_files) ? S.mod_renderer_duplicate_files : [];
+  const modState = rendererConflicts.length
+    ? `Найдены конфликтующие рендереры (${rendererConflicts.length}) · будут сохранены в резервную папку при запуске`
+    : !S.mod_found ? "В комплекте лаунчера мод не найден" : S.mod_needs_update ? `Обновится при запуске · сейчас ${S.installed_mod_version || "не установлен"}` : `Установлено · SHA ${S.mod_sha256 || "OK"}`;
   const cards = [
     ["cube", `Minecraft ${S.mc_version}`, i.mc],
     ["spark", `Fabric ${S.fabric_version}`, i.fabric],
@@ -336,11 +339,16 @@ async function equipModelCosmetic(item){
       const result=await api.set_model_cosmetic(Number(item.id));
       if(result&&result.ok===false)throw new Error(result.error||'Не удалось сохранить косметику');
       S.model_cosmetic=Number(item.id);S.pet=0;S.cosmetic=0;
+      if(result?.restart_required)window.__wearableRendererRestartRequired=Boolean(window.__wearableRendererRestartRequired||result?.restart_required);
     });
     if(token===wearableRequestToken){
       S.model_cosmetic=Number(item.id);S.pet=0;S.cosmetic=0;
       if(window.BorshViewer?.setModelCosmetic){BorshViewer.setPet(0);BorshViewer.setWings(-1);BorshViewer.setModelCosmetic(item);}
-      toast('Косметика надета',`${item.name}. Предыдущий предмет заменён.`);
+      toast(window.__wearableRendererRestartRequired?'Нужен перезапуск Minecraft':'Косметика надета',
+        window.__wearableRendererRestartRequired
+          ? `${item.name} сохранён. Конфликтующий рендерер убран из папки модов, но уже загруженный мод выгрузится только после полного перезапуска игры.`
+          : `${item.name}. Предыдущий предмет заменён.`);
+      window.__wearableRendererRestartRequired=false;
       renderCatalog();renderPets();renderCosmetics();syncWings();
     }
   }catch(error){
@@ -362,6 +370,7 @@ async function removeEquippedCosmetic(){
     await enqueueWearableWrite(async()=>{
       const result=await api.set_model_cosmetic(0);
       if(result&&result.ok===false)throw new Error(result.error||'Не удалось снять предмет');
+      if(result?.restart_required)window.__wearableRendererRestartRequired=true;
       // The Python bridge clears all three legacy slots and the Minecraft config file.
       S.model_cosmetic=0;S.pet=0;S.cosmetic=0;
     });
@@ -369,7 +378,11 @@ async function removeEquippedCosmetic(){
       modelCatalogSelected=0;S.model_cosmetic=0;S.pet=0;S.cosmetic=0;
       if(window.BorshViewer){BorshViewer.clearModelCosmetic();BorshViewer.setPet(0);BorshViewer.setWings(-1);}
       renderCatalog();renderPets();renderCosmetics();syncWings();
-      toast('Косметика снята','С персонажа убран выбранный предмет.');
+      toast(window.__wearableRendererRestartRequired?'Нужен перезапуск Minecraft':'Косметика снята',
+        window.__wearableRendererRestartRequired
+          ? 'Конфликтующий рендерер убран из папки модов. Уже загруженный мод отключится после полного перезапуска игры.'
+          : 'С персонажа убран выбранный предмет.');
+      window.__wearableRendererRestartRequired=false;
     }
   }catch(error){
     if(token===wearableRequestToken)toast('Не удалось снять косметику',String(error?.message||error),true);
@@ -604,7 +617,7 @@ window.onLaunchEvent = async e => {
 
 async function refreshStatus() {
   const r = await api.status(); S.installed = r.installed; S.mod_found = r.mod_found !== false;
-  for (const key of ["mod_version", "installed_mod_version", "mod_needs_update", "mod_duplicate_files", "mod_sha256"]) if (key in r) S[key] = r[key];
+  for (const key of ["mod_version", "installed_mod_version", "mod_needs_update", "mod_duplicate_files", "mod_renderer_duplicate_files", "mod_sha256"]) if (key in r) S[key] = r[key];
   renderCards();
 }
 

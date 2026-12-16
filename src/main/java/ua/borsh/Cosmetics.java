@@ -51,16 +51,16 @@ public final class Cosmetics {
         int color = colors[aura];
         if (auraEnabled) {
             double r = 0.72 + Math.sin(pulse * .08) * .08;
-            for (int i=0;i<(Config.ON[34] ? 4 : 8);i++) {
+            for (int i=0;i<PerformanceOptimizer.particleBudget(Config.ON[34] ? 4 : 8);i++) {
                 double a = pulse*.035 + Math.PI*2*i/8;
                 mc.world.addParticle(new DustParticleEffect(color, .75f), p.getX()+Math.cos(a)*r,
                     p.getY()+.12+(i%3)*.42, p.getZ()+Math.sin(a)*r, 0, .012, 0);
             }
-            if (aura == 2 && pulse%5==0) mc.world.addParticle(ParticleTypes.ELECTRIC_SPARK,
+            if (aura == 2 && pulse%5==0 && !PerformanceOptimizer.reducedEffects()) mc.world.addParticle(ParticleTypes.ELECTRIC_SPARK,
                 p.getX()+(Math.random()-.5),p.getY()+Math.random()*1.7,p.getZ()+(Math.random()-.5),0,0,0);
-            if (aura == 3 && pulse%4==0) mc.world.addParticle(ParticleTypes.END_ROD,
+            if (aura == 3 && pulse%4==0 && !PerformanceOptimizer.reducedEffects()) mc.world.addParticle(ParticleTypes.END_ROD,
                 p.getX()+(Math.random()-.5)*1.3,p.getY()+Math.random()*1.8,p.getZ()+(Math.random()-.5)*1.3,0,.015,0);
-            if (aura == 1 && pulse%5==0) mc.world.addParticle(ParticleTypes.LARGE_SMOKE,
+            if (aura == 1 && pulse%5==0 && !PerformanceOptimizer.reducedEffects()) mc.world.addParticle(ParticleTypes.LARGE_SMOKE,
                 p.getX()+(Math.random()-.5),p.getY()+Math.random()*1.5,p.getZ()+(Math.random()-.5),0,.012,0);
         }
         // Wings are rendered as animated 3D geometry by WorldVisuals; no particle wing spam here.

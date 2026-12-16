@@ -7,19 +7,20 @@ import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 
 public class MenuScreen extends Screen {
-    private static final String[] TABS = {"Визуал", "Частицы", "HUD", "3D", "Утилиты", "Party"};
+    private static final String[] TABS = {"Визуал", "Частицы", "HUD", "3D", "Утилиты", "Party", "FPS Boost", "Weather"};
     private static final int[][] GROUPS = {
         {5,6,9,10,11,13,14,24,27,28,31,32,33,34,35,36,37,38,86},
         {42,43,44,45,46,47,48,49,50,51,52,53,54,56,57},
         {0,1,2,3,4,15,18,20,21,22,23,29,59,60,61,62,63,64,65,66,67,68,69,80,87,89,90,91,92},
         {7,8,39,40,41,55,58,70,71,72,73,74,75,81,82,83,85,88},
-        {12,16,17,19,25,26,30,76,77,78,79,84}
+        {12,16,17,19,25,26,30,76,77,78,79,84},
+        {}
     };
     private static int tab;
     private final long opened = Util.getMeasuringTimeMs();
     private final float[] state = new float[Config.NAMES.length];
     private int scroll;
-    private static final int[] ORDER = {0, 1, 2, 3, 4, 5};
+    private static final int[] ORDER = {0, 1, 2, 3, 4, 5, 6, 7};
     private int dragFrom = -1;
     private double dragStartX;
     private boolean dragMoved;
@@ -206,7 +207,7 @@ public class MenuScreen extends Screen {
         int tabW = Math.min(92, Math.max(30, (w - 48) / TABS.length));
         for (int i = 0; i < TABS.length; i++) {
             int tx = x + 12 + i * (tabW + 4), ty = y + 48;
-            if (in(mx, my, tx, ty, tabW, 21)) { dragFrom = i; dragStartX = mx; dragMoved = false; return true; }
+            if (in(mx, my, tx, ty, tabW, 21)) { if (ORDER[i] == 6) { client.setScreen(new OptimizationScreen()); return true; } if (ORDER[i] == 7) { client.setScreen(new WeatherScreen()); return true; } dragFrom = i; dragStartX = mx; dragMoved = false; return true; }
         }
         int[] group = group();
         int colW = columnsWidth(), maxRows = visibleRows();

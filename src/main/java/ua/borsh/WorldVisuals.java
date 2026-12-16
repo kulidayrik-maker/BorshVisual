@@ -16,6 +16,10 @@ import java.util.List;
 public final class WorldVisuals {
     private static final List<Wave> WAVES = new ArrayList<>();
     private static final long WAVE_LIFE_MS = 620L;
+    // Avoid a second invocation of the same world pass drawing the wearable twice.
+    private static long lastRenderNanos;
+    private static int lastRenderTick = Integer.MIN_VALUE;
+    private static int lastRenderDeltaBits = Integer.MIN_VALUE;
     private WorldVisuals() {}
 
     private static final class Wave {
@@ -36,6 +40,7 @@ public final class WorldVisuals {
     }
 
     public static void render(WorldRenderContext context) {
+        PerformanceOptimizer.frame();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.world == null) return;
         MatrixStack matrices = context.matrixStack();
@@ -44,7 +49,18 @@ public final class WorldVisuals {
         Vec3d camera = context.camera().getPos();
         var player = mc.player;
         boolean thirdPerson = context.camera().isThirdPerson();
-        int segments = Config.ON[34] ? 28 : 56;
+        float renderDelta = mc.getRenderTickCounter().getTickDelta(true);
+        int deltaBits = Float.floatToIntBits(renderDelta);
+        long nowNanos = System.nanoTime();
+        // AFTER_ENTITIES is a single pass in vanilla. If another registration or
+        // compatibility bridge invokes this same pass twice in one frame, ignore
+        // the duplicate; never throttle ordinary frames or paused-world redraws.
+        if (player.age == lastRenderTick && deltaBits == lastRenderDeltaBits
+                && nowNanos - lastRenderNanos < 2_000_000L) return;
+        lastRenderTick = player.age;
+        lastRenderDeltaBits = deltaBits;
+        lastRenderNanos = nowNanos;
+        int segments = PerformanceOptimizer.geometryBudget(Config.ON[34] ? 28 : 56);
         matrices.push();
         matrices.translate(-camera.x, -camera.y, -camera.z);
         // Selected 3D accessory from the launcher catalogue (local player, third person only).
@@ -60,8 +76,11 @@ public final class WorldVisuals {
             || legacyEffectEquipped || legacyWingsEquipped;
         MatrixStack.Entry entry = matrices.peek();
         VertexConsumer lines = provider.getBuffer(RenderLayer.getLines());
+        WeatherSystem.render(mc, matrices, lines);
 
+        double cosmeticRangeSq = PerformanceOptimizer.cosmeticRenderDistance() * PerformanceOptimizer.cosmeticRenderDistance();
         for (var pl : mc.world.getPlayers()) {
+            if (pl != player && pl.squaredDistanceTo(player) > cosmeticRangeSq) continue;
             var an = Emotes.animOf(pl);
             if (an != null && an.type() == 100 && (pl != player || thirdPerson)) drawGuitar(lines, entry, pl, an.weight());
         }
@@ -91,7 +110,7 @@ public final class WorldVisuals {
 
         // Render equipment advertised by online Borsh friends (their client publishes the state via Firebase).
         for (var other : mc.world.getPlayers()) {
-            if (other == player || !other.isAlive()) continue;
+            if (other == player || !other.isAlive() || other.squaredDistanceTo(player) > cosmeticRangeSq) continue;
             Emotes.RemoteStyle style = Emotes.remoteStyle(other);
             if (style == null || !Emotes.remoteVisible(other)) continue;
             if (style.hat()) drawChinaHat(lines, entry, other.getX(), other.getY()+other.getHeight()+.12,
@@ -229,9 +248,9 @@ public final class WorldVisuals {
                                          net.minecraft.entity.player.PlayerEntity self) {
         double range = 16.0 + Config.VAL[72] * 64.0;
         var area = self.getBoundingBox().expand(range);
-        int count = 0;
+        int count = 0, maxItems = PerformanceOptimizer.entityBudget(40);
         for (ItemEntity item : mc.world.getEntitiesByClass(ItemEntity.class, area, ItemEntity::isAlive)) {
-            if (count++ >= 40) break;
+            if (count++ >= maxItems) break;
             double x = item.getX(), y = item.getY() + .12, z = item.getZ();
             double pulse = .22 + Math.sin(item.age * .12) * .035;
             int color = Config.color(74);
@@ -381,10 +400,11 @@ public final class WorldVisuals {
     /** Hitbox Customizer: only the corners of entity hitboxes. */
     private static void drawHitboxCorners(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e, net.minecraft.entity.Entity self, float pt) {
         int col = withAlpha(Config.color(85), 235), n = 0;
+        int maxEntities = PerformanceOptimizer.entityBudget(64);
         for (var en : mc.world.getEntities()) {
             if (!(en instanceof net.minecraft.entity.LivingEntity) || en == self || !en.isAlive()) continue;
             if (en.squaredDistanceTo(self) > 48 * 48) continue;
-            if (++n > 64) break;
+            if (++n > maxEntities) break;
             var b = en.getBoundingBox().offset(
                 net.minecraft.util.math.MathHelper.lerp(pt, en.prevX, en.getX()) - en.getX(),
                 net.minecraft.util.math.MathHelper.lerp(pt, en.prevY, en.getY()) - en.getY(),
@@ -466,9 +486,10 @@ public final class WorldVisuals {
     /** Predictions: flight path and landing spot of thrown pearls plus the item you hold. */
     private static void drawPredictions(MinecraftClient mc, VertexConsumer out, MatrixStack.Entry e) {
         int col = Config.color(83), n = 0;
+        int maxPearls = PerformanceOptimizer.entityBudget(8);
         for (var en : mc.world.getEntities()) {
             if (!(en instanceof net.minecraft.entity.projectile.thrown.EnderPearlEntity)) continue;
-            if (++n > 8) break;
+            if (++n > maxPearls) break;
             trajectory(mc, out, e, en, en.getPos(), en.getVelocity(), col);
         }
         var p = mc.player;

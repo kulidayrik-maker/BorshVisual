@@ -49,6 +49,8 @@ public class Borsh implements ClientModInitializer {
             KillEffects.setSelected(killIndex(selected));
         } catch (java.io.IOException e) { KillEffects.setEnabled(false); }
         Config.load();
+        PerformanceOptimizer.load();
+        WeatherSystem.load();
         Cosmetics.load();
         reloadWearableState();
         DiscordPresence.start();

@@ -3840,7 +3840,22 @@ void main() {
 var hModelItem=null,hModelRig=null,hModelTexture=null,hModelMaterial=null,hModelTextureAnimation=null,hModelPet=false,hModelType="",hModelBorn=0,hModelBasePosition=null,hModelBaseYaw=0,hModelAnimations={},hPreviewAnimMode="idle";
 function hRemoveLegacyWings(){if(Cn&&Cn.parent)Cn.parent.remove(Cn);Cn=null;Oc=-1;if(We)We.zoom=.86;}
 function hRemoveLegacyPet(){if(_n&&_n.parent)_n.parent.remove(_n);_n=null;Cr=null;}
-function hModelClear(){if(hModelRig){if(hModelRig.parent)hModelRig.parent.remove(hModelRig);hModelRig.traverse(o=>{if(o&&o.isMesh&&o.geometry)o.geometry.dispose();});}if(hModelMaterial)hModelMaterial.dispose();if(hModelTexture)hModelTexture.dispose();hModelRig=null;hModelTexture=null;hModelMaterial=null;hModelTextureAnimation=null;hModelPet=false;hModelType="";hModelBasePosition=null;hModelBaseYaw=0;hModelAnimations={};}
+function hModelClear(){
+  // The wearable slot is exclusive. Remove every BV-tagged rig from the player
+  // wrapper, not only the last reference: this also cleans up rigs left behind by
+  // an interrupted texture load or an older preview rebuild.
+  var stale=[];
+  if(We&&We.playerWrapper)We.playerWrapper.traverse(function(o){if(o&&o.userData&&o.userData.borshWearableRoot===true)stale.push(o);});
+  if(hModelRig&&stale.indexOf(hModelRig)<0)stale.push(hModelRig);
+  stale.forEach(function(rig){
+    if(rig.parent)rig.parent.remove(rig);
+    rig.traverse(function(o){if(o&&o.isMesh&&o.geometry)o.geometry.dispose();});
+  });
+  if(hModelMaterial)hModelMaterial.dispose();
+  if(hModelTexture)hModelTexture.dispose();
+  hModelRig=null;hModelTexture=null;hModelMaterial=null;hModelTextureAnimation=null;
+  hModelPet=false;hModelType="";hModelBasePosition=null;hModelBaseYaw=0;hModelAnimations={};
+}
 var hFaceOrder=["west","east","north","south","up","down"];
 var hFaceVerts={west:[3,2,0,1],east:[4,5,7,6],north:[2,4,6,0],south:[5,3,1,7],up:[3,5,4,2],down:[0,6,7,1]};
 var hFaceVertsMirror={west:[4,5,7,6],east:[3,2,0,1],north:[2,4,6,0],south:[5,3,1,7],up:[0,6,7,1],down:[3,5,4,2]};
@@ -3900,20 +3915,26 @@ function hModelBuildBones(geo,material,tw,th){
 }
 function hPreviewFit(_root,_type,authored){return authored;}
 function hModelRender(){
-  hModelClear();if(!We||!hModelItem||!hModelItem.model_json)return;
+  hModelClear();
+  // Invalidate every earlier asynchronous texture load before starting a new preview.
+  var renderToken={};currentModelToken=renderToken;
+  if(!We||!hModelItem||!hModelItem.model_json)return;
   var requestedItem=hModelItem;
   try{
     var mj=requestedItem.model_json,geo=mj.model&&mj.model["minecraft:geometry"]&&mj.model["minecraft:geometry"][0];if(!geo)return;
     var img=new Image();
     img.onload=function(){
       try{
-        if(hModelItem!==requestedItem)return;
+        if(hModelItem!==requestedItem||currentModelToken!==renderToken)return;
         var tex=new St();tex.image=img;tex.needsUpdate=!0;tex.magFilter=1003;tex.minFilter=1003;tex.flipY=!0;
         var textureAnim=mj.textureAnimation||null,frameCount=textureAnim?Math.max(1,Number(textureAnim.frameCount)||1):1;
         if(frameCount>1){tex.wrapT=1000;tex.repeat.y=1/frameCount;tex.offset.y=1-1/frameCount;}
         var material=new Xs({map:tex,transparent:true,alphaTest:.02,side:2,depthWrite:true});
         var uvTextureHeight=Number(mj.textureAnimation&&mj.textureAnimation.frameHeight)||Number(geo.description&&geo.description.texture_height)||64,rig=hModelBuildBones(geo,material,(geo.description&&geo.description.texture_width)||64,uvTextureHeight);
         var petFacingCorrection=requestedItem.type==="pet"&&Number(requestedItem.id)===192?180:0;
+        // Tag the root so a later selection can sweep the whole exclusive slot,
+        // even if hModelRig was overwritten by a fast sequence of selections.
+        rig.userData.borshWearableRoot=true;rig.userData.borshWearableId=Number(requestedItem.id)||0;
         rig.rotation.order="ZYX";rig.rotation.set((Number(mj.pitch)||0)*Math.PI/180,((Number(mj.yaw)||0)+petFacingCorrection)*Math.PI/180,(Number(mj.roll)||0)*Math.PI/180,"ZYX");
         var previewScale=Number(mj.previewScale)||0,modelScale=Number(mj.scale)||1;
         var authored=Math.max(.05,Math.min(3,previewScale>0&&Math.abs(previewScale-1)>.0001?previewScale:modelScale)),scale=hPreviewFit(rig,requestedItem.type,authored);
@@ -3929,13 +3950,19 @@ function hModelRender(){
         hModelPet=requestedItem.type==="pet";hModelType=requestedItem.type||"";hModelBaseYaw=rig.rotation.y;hModelRig=rig;hModelTexture=tex;hModelMaterial=material;hModelTextureAnimation=textureAnim;hModelBorn=performance.now();
       }catch(err){console.warn("Borsh model preview",err);}
     };
-    img.onerror=function(){if(hModelItem===requestedItem)console.warn("Borsh model texture failed",requestedItem.name);};
+    img.onerror=function(){if(hModelItem===requestedItem&&currentModelToken===renderToken)console.warn("Borsh model texture failed",requestedItem.name);};
     img.src="data:image/png;base64,"+mj.texture;
   }catch(err){console.warn("Borsh model geometry failed",err);}
 }
 var currentModelToken=null;
 function hModelSet(item){
-  hModelItem=item||null;
+  var next=item||null;
+  // Ignore duplicate requests for the exact active catalogue object. Any actual
+  // change (A -> B, B -> C, or item -> empty) first clears ALL tagged roots from
+  // both body/head mounts before a replacement is allowed to load.
+  if(next&&hModelItem===next&&hModelRig&&hModelRig.parent)return;
+  if(hModelItem!==next||!next)hModelClear();
+  hModelItem=next;
   if(hModelItem&&We){hRemoveLegacyWings();hRemoveLegacyPet();}
   hModelRender();
 }
@@ -3957,7 +3984,7 @@ var yg={PETS:Er,init(i,e,t){return We=new Sr({canvas:i,width:e,height:t,fov:32,z
   hRemoveLegacyWings();
   if(Number(i)<0){We.zoom=.86;return;}
   Oc=Number(i);We.zoom=.6;Cn=Uc(Oc);We.playerObject.skin.body.add(Cn);
-},setModelCosmetic(i){hModelSet(i)},clearModelCosmetic(){hModelSet(null)},hasModelCosmetic(){return !!hModelItem;},WING_STYLES:wr.map(i=>i.name),model(){return We.playerObject.skin.modelType},setAnim(i){Bc=!i||i==="idle",hPreviewAnimMode=i==="walk"||i==="run"?"moving":"idle",We.animation=(po[i]||po.idle)()},setSpin(i){We.autoRotate=!!i},resize(i,e){We&&We.setSize(i,e)},_debug(){return{anchor:Pr,box:new Ft().setFromObject(We.playerWrapper),model:hModelItem&&hModelItem.name||null}}};window.BorshViewer=yg;window.PETS=Er;})();
+},setModelCosmetic(i){hModelSet(i)},clearModelCosmetic(){hModelSet(null)},hasModelCosmetic(){return !!hModelItem&&!!hModelRig&&!!hModelRig.parent;},WING_STYLES:wr.map(i=>i.name),model(){return We.playerObject.skin.modelType},setAnim(i){Bc=!i||i==="idle",hPreviewAnimMode=i==="walk"||i==="run"?"moving":"idle",We.animation=(po[i]||po.idle)()},setSpin(i){We.autoRotate=!!i},resize(i,e){We&&We.setSize(i,e)},_debug(){return{anchor:Pr,box:new Ft().setFromObject(We.playerWrapper),model:hModelItem&&hModelItem.name||null}}};window.BorshViewer=yg;window.PETS=Er;})();
 /*! Bundled license information:
 
 three/build/three.module.js:
