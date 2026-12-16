@@ -111,6 +111,70 @@
 // ── интерактив витрины и появление блоков при прокрутке ──
 document.querySelectorAll('.sc-row').forEach(r => r.addEventListener('click', () => r.classList.toggle('on')));
 (function () {
+  const title = document.getElementById('heroPreviewTitle');
+  const list = document.getElementById('heroPreviewList');
+  const tabs = [...document.querySelectorAll('[data-hero-tab]')];
+  if (!title || !list || !tabs.length) return;
+
+  const previews = {
+    visuals: {
+      title: 'Визуалы',
+      items: [['◎', 'Кастомный прицел', 'НАСТРОЙКА'], ['✦', 'Косметика 3D', 'ВИЗУАЛ'], ['◌', 'Эффекты ударов', 'ЭФФЕКТ'], ['☼', 'Атмосфера мира', 'ОКРУЖЕНИЕ']],
+    },
+    hud: {
+      title: 'Интерфейс HUD',
+      items: [['⌁', 'Панель FPS и ping', 'МОНИТОР'], ['◉', 'Эффекты зелий', 'СПИСОК'], ['⌖', 'Игроки рядом · Near', 'РАДИУС 300'], ['⠿', 'Позиции элементов HUD', 'РЕДАКТОР']],
+    },
+    tools: {
+      title: 'Инструменты',
+      items: [['⚡', 'Оптимизация FPS', 'ПРОФИЛЬ'], ['◇', 'Метки и навигация', 'МИР'], ['♬', 'Музыка и строки', 'МЕДИА'], ['⌘', 'Конфиги настроек', 'ПРОФИЛЬ']],
+    },
+  };
+
+  const render = (key) => {
+    const data = previews[key] || previews.visuals;
+    title.textContent = data.title;
+    list.replaceChildren();
+    data.items.forEach(([icon, name, type], index) => {
+      const row = document.createElement('div');
+      row.className = 'hero-preview-row' + (index < 2 ? ' is-on' : '');
+      row.setAttribute('role', 'switch');
+      row.setAttribute('aria-checked', index < 2 ? 'true' : 'false');
+      row.tabIndex = 0;
+      const badge = document.createElement('span');
+      badge.className = 'hero-preview-icon';
+      badge.textContent = icon;
+      const label = document.createElement('span');
+      label.textContent = name;
+      const caption = document.createElement('small');
+      caption.textContent = type;
+      const toggle = document.createElement('span');
+      toggle.className = 'hero-toggle';
+      toggle.setAttribute('aria-hidden', 'true');
+      const flip = () => {
+        const active = row.classList.toggle('is-on');
+        row.setAttribute('aria-checked', String(active));
+      };
+      row.addEventListener('click', flip);
+      row.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); flip(); }
+      });
+      row.append(badge, label, caption, toggle);
+      list.append(row);
+    });
+  };
+
+  tabs.forEach((tab) => tab.addEventListener('click', () => {
+    tabs.forEach((item) => {
+      const active = item === tab;
+      item.classList.toggle('active', active);
+      item.setAttribute('aria-selected', String(active));
+    });
+    render(tab.dataset.heroTab);
+  }));
+  render('visuals');
+})();
+(function () {
   const items = document.querySelectorAll('.feature-card,.showcase-stage,.buy-card,.account-panel,.faq-list details,.cta');
   if (!('IntersectionObserver' in window)) return;
   items.forEach((el, i) => { el.classList.add('reveal'); el.style.setProperty('--d', (i % 3) * 80 + 'ms'); });
